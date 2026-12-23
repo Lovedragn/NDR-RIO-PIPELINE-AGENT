@@ -1,0 +1,23 @@
+package com.dellivery.timeline;
+
+import com.dellivery.shipment.Shipment;
+import org.springframework.stereotype.Service;
+import java.util.List;
+
+@Service
+public class TimelineService {
+
+    private final ShipmentEventRepository repository;
+
+    public TimelineService(ShipmentEventRepository repository) {
+        this.repository = repository;
+    }
+
+    public ShipmentEvent record(Shipment shipment, ShipmentEventType type, String description) {
+        return repository.save(new ShipmentEvent(shipment, type, description));
+    }
+
+    public List<ShipmentEvent> listForShipment(Long shipmentId) {
+        return repository.findByShipmentIdOrderByCreatedAtAsc(shipmentId);
+    }
+}

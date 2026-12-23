@@ -1,0 +1,25 @@
+# Backend / Java / Maven
+backend/target/
+backend/.mvn/wrapper/maven-wrapper.jar
+*.class
+*.log
+
+# Frontend / Node / Next.js
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+.npm/
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+
+# Local DB / IDE / OS
+*.db
+*.mv.db
+*.trace.db
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

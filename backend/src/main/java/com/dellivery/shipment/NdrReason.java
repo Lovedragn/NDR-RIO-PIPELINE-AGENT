@@ -1,0 +1,11 @@
+package com.dellivery.shipment;
+
+public enum NdrReason {
+    CUSTOMER_UNAVAILABLE,
+    ADDRESS_ISSUE,
+    CASH_UNAVAILABLE,
+    REFUSED_DELIVERY,
+    ORDER_NOT_RECOGNIZED,
+    REQUESTED_RESCHEDULE,
+    PHONE_UNREACHABLE
+}
