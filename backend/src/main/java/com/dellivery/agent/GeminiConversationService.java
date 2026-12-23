@@ -170,13 +170,6 @@ public class GeminiConversationService {
                 default -> "Just to be sure — would you like us to reschedule delivery for " + awb + ", or do you want to cancel and return it (RTO)?";
             };
         }
-        if ("CLARIFY_AMBIGUOUS".equals(actionHint)) {
-            return switch (lang) {
-                case HI -> "जी, धन्यवाद! कृपया बताएं आप क्या चुनना चाहते हैं: कल दोबारा डिलीवरी, पता अपडेट, या ऑनलाइन पेमेंट?";
-                case TA -> "நன்றி! தயவுசெய்து தெரிவிக்கவும்: மறு-டெலிவரி, முகவரி மாற்றம், அல்லது ஆன்லைன் கட்டணம்?";
-                default -> "Thanks! How would you like to proceed with " + awb + " — reschedule delivery, update your address securely, or switch to online payment?";
-            };
-        }
         return templateReply(lang, actionHint, awb, date, slot);
     }
 
@@ -330,6 +323,11 @@ public class GeminiConversationService {
                 case HI -> "क्षमा करें, मैं छूट, रिफंड या मुफ्त डिलीवरी का वादा नहीं कर सकता। क्या आप " + slotText + " पर दोबारा डिलीवरी चाहते हैं या ऑर्डर वापस (RTO) कर दें?";
                 case TA -> "மன்னிக்கவும், என்னால் தள்ளுபடி, பணம் திரும்புதல் அல்லது இலவச டெலிவரி வழங்க முடியாது. " + slotText + " அன்று மீண்டும் முயற்சிக்கலாமா அல்லது திருப்பி அனுப்பலாமா?";
                 default -> "I'm unable to offer discounts, refunds, or free delivery. Would you like to schedule a reattempt for " + slotText + ", or return the shipment (RTO)?";
+            };
+            case "CLARIFY_AMBIGUOUS" -> switch (lang) {
+                case HI -> "जी, धन्यवाद! कृपया बताएं आप क्या चुनना चाहते हैं: कल दोबारा डिलीवरी, पता अपडेट, या ऑनलाइन पेमेंट?";
+                case TA -> "நன்றி! தயவுசெய்து தெரிவிக்கவும்: மறு-டெலிவரி, முகவரி மாற்றம், அல்லது ஆன்லைன் கட்டணம்?";
+                default -> "Thanks! How would you like to proceed with " + awb + " — reschedule delivery, update your address securely, or switch to online payment?";
             };
             case "REDIRECT" -> switch (lang) {
                 case HI -> "मैं केवल आपके शिपमेंट (" + awb + ") की डिलीवरी में मदद कर सकता हूं। क्या हम इसे " + slotText + " को दोबारा डिलीवर करें?";

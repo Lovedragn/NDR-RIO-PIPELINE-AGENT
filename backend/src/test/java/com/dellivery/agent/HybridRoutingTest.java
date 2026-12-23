@@ -288,4 +288,46 @@ class HybridRoutingTest {
         assertTrue(out.replyMessage().getContent().contains("RTO"));
         assertTrue(out.replyMessage().getContent().toLowerCase().contains("reschedule"));
     }
+
+    @Test
+    void bareOkWithoutPendingActionReturnsClarifyAmbiguousNotDefaultMenu() {
+        Conversation c = freshConv("HYB-CLARIFY", NdrReason.CUSTOMER_NOT_REACHABLE);
+        var out = orchestrator.handleCustomerMessage(c, "ok", Language.EN);
+        assertEquals(RoutingMethod.JAVA_RULE, out.decision().processingMethod());
+        assertEquals("CLARIFY_AMBIGUOUS", out.decision().intent());
+        assertTrue(out.replyMessage().getContent().toLowerCase().contains("how would you like to proceed"));
+        assertFalse(out.replyMessage().getContent().toLowerCase().contains("how can i help with shipment"));
+    }
+
+    @Test
+    void callAHumanEscalatesAndPausesAi() {
+        Conversation c = freshConv("HYB-CALL-HUMAN", NdrReason.CUSTOMER_NOT_REACHABLE);
+        var out = orchestrator.handleCustomerMessage(c, "call a human", Language.EN);
+        assertEquals("REQUEST_HUMAN", out.decision().intent());
+        assertTrue(out.decision().requiresHumanHandover());
+        assertEquals(ConversationStatus.ESCALATED, out.conversation().getStatus());
+        assertTrue(out.conversation().isAiPaused());
+    }
+
+    @Test
+    void questionAskingToConnectHumanIsNotHijackedByOpenConversation() {
+        Conversation c = freshConv("HYB-Q-HUMAN", NdrReason.CUSTOMER_NOT_REACHABLE);
+        var out = orchestrator.handleCustomerMessage(c, "can you connect me to a human agent?", Language.EN);
+        assertEquals("REQUEST_HUMAN", out.decision().intent());
+        assertTrue(out.decision().requiresHumanHandover());
+        assertEquals(ConversationStatus.ESCALATED, out.conversation().getStatus());
+        assertTrue(out.conversation().isAiPaused());
+    }
+
+    @Test
+    void codNotReadyOutreachSwitchesToPrepaidOfferWhenCustomerAsksOnline() {
+        Conversation c = freshConv("HYB-COD-PP", NdrReason.COD_NOT_READY);
+        orchestrator.sendInitialOutreach(c, Language.EN);
+
+        var out = orchestrator.handleCustomerMessage(c, "yes, online payment", Language.EN);
+        assertEquals("SWITCH_TO_PREPAID", out.decision().intent());
+        assertEquals("PREPAID_SWITCH", out.conversation().getPendingActionType());
+        assertEquals(ConversationStatus.WAITING_FOR_CONFIRMATION, out.conversation().getStatus());
+        verify(tmsService, never()).executeReattempt(any(), anyString(), any());
+    }
 }

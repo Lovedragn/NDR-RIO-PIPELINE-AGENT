@@ -90,8 +90,7 @@ public class FallbackDecisionService {
 
         // 4. Emotional complaint / special occasion / urgency -> MUST NOT be mistaken for RTO cancellation!
         if (hasBirthdayOrSpecialOccasion || complainsAboutCourier) {
-            boolean explicitHuman = containsAny(lower, "talk to human", "agent", "manager", "escalate",
-                    "human se baat", "कस्टमर केयर", "इंसान से बात", "மனிதர்");
+            boolean explicitHuman = requestsHumanAgent(lower);
             boolean highAnger = containsAny(lower, "called you ten times", "ten times!", "why haven't you delivered");
             if (explicitHuman || (highAnger && !hasBirthdayOrSpecialOccasion)) {
                 return new DecisionResult(
@@ -113,6 +112,21 @@ public class FallbackDecisionService {
                     hasBirthdayOrSpecialOccasion ? "HIGH" : "MEDIUM",
                     false, true,
                     "Emotional complaint or urgent occasion detected; route to generative AI for empathetic rescue",
+                    RoutingMethod.GENERATIVE_MODEL
+            );
+        }
+
+        // 4a. Explicit request for human agent or high anger -> runs BEFORE open-conversation / complex-question checks!
+        if (requestsHumanAgent(lower)
+                || containsAny(lower, "ten times", "called you", "why haven't",
+                "frustrated", "angry", "irritated", "complaint", "gussa", "கோபம்")) {
+            return new DecisionResult(
+                    "REQUEST_HUMAN", 0.89,
+                    Map.of("REQUEST_HUMAN", 0.89, "RESCHEDULE", 0.06, "GENERAL_QUERY", 0.05),
+                    "ANGRY", Map.of("ANGRY", 0.88, "FRUSTRATED", 0.10, "CALM", 0.02),
+                    false, true, 0.92, lang, "FALLBACK_RULES",
+                    merge(emotions, "FRUSTRATION"), "HIGH", false, true,
+                    "Explicit anger or human handover request",
                     RoutingMethod.GENERATIVE_MODEL
             );
         }
@@ -163,21 +177,6 @@ public class FallbackDecisionService {
                     referencesPriorTurn || isComplexQuestion
                             ? "Complex follow-up question referencing conversation context; routed to generative AI"
                             : "Customer declined pending action (" + pendingAction + "); routed to generative AI",
-                    RoutingMethod.GENERATIVE_MODEL
-            );
-        }
-
-        // 5. Explicit request for human agent
-        if (containsAny(lower, "ten times", "called you", "why haven't", "talk to human", "agent", "manager",
-                "frustrated", "angry", "irritated", "complaint", "escalate", "gussa", "human se baat",
-                "कस्टमर केयर", "इंसान से बात", "மனிதர்", "கோபம்")) {
-            return new DecisionResult(
-                    "REQUEST_HUMAN", 0.89,
-                    Map.of("REQUEST_HUMAN", 0.89, "RESCHEDULE", 0.06, "GENERAL_QUERY", 0.05),
-                    "ANGRY", Map.of("ANGRY", 0.88, "FRUSTRATED", 0.10, "CALM", 0.02),
-                    false, true, 0.92, lang, "FALLBACK_RULES",
-                    merge(emotions, "FRUSTRATION"), "HIGH", false, true,
-                    "Explicit anger or human handover request",
                     RoutingMethod.GENERATIVE_MODEL
             );
         }
@@ -372,6 +371,15 @@ public class FallbackDecisionService {
                 "sounds good", "let's do it", "lets do it", "proceed", "go ahead", "correct",
                 "haan", "han", "theek", "thik", "kar do", "sahi",
                 "हाँ", "हां", "ठीक", "सही", "ஆம்", "சரி");
+    }
+
+    private boolean requestsHumanAgent(String lower) {
+        return containsAny(lower,
+                "talk to human", "talk to a human", "call human", "call a human",
+                "speak to human", "speak to a human", "connect to human", "connect me to a human",
+                "connect human", "human agent", "real person", "human se baat",
+                "customer care", "support team", "helpdesk", "agent", "manager", "escalate",
+                "कस्टमर केयर", "इंसान से बात", "सपोर्ट टीम", "மனிதர்", "வாடிக்கையாளர் சேவை");
     }
 
     private boolean containsAny(String text, String... keywords) {

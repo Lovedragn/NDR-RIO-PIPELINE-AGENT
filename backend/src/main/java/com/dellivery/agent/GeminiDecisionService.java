@@ -134,7 +134,8 @@ public class GeminiDecisionService implements DecisionClassifier {
         );
 
         JsonNode root = restClient.post()
-                .uri(props.decisionUrl() + "?key=" + props.apiKey())
+                .uri(props.decisionUrl())
+                .header("x-goog-api-key", props.apiKey())
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(payload)
                 .retrieve()
