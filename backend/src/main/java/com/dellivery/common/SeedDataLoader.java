@@ -16,8 +16,10 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 
 @Component
@@ -125,7 +127,8 @@ public class SeedDataLoader implements CommandLineRunner {
                 ConversationStatus.RESOLVED, ShipmentStatus.OUT_FOR_REATTEMPT, "RESCHEDULE", "CALM", 0.05,
                 now.minus(6, ChronoUnit.HOURS), null,
                 "Haan ji, kal shaam bhej do please.");
-        c4.getShipment().setScheduledDate(LocalDate.now().plusDays(1));
+        LocalDate nextValid = nextValidIstDate();
+        c4.getShipment().setScheduledDate(nextValid);
         c4.getShipment().setScheduledSlot("evening");
         shipmentRepository.save(c4.getShipment());
         outcomeRepository.save(new RescueOutcome(c4.getShipment(), c4, "RESCHEDULED_REATTEMPT", true, 420, 12, 175));
@@ -191,7 +194,7 @@ public class SeedDataLoader implements CommandLineRunner {
         c.setLastDecisionSource(intent != null ? "FALLBACK_RULES" : null);
         c.setPendingActionType(pendingAction);
         if ("RESCHEDULE".equals(pendingAction)) {
-            c.setPendingDate(LocalDate.now().plusDays(1));
+            c.setPendingDate(nextValidIstDate());
             c.setPendingSlot("evening");
         }
         c.setLastOutboundAt(attemptedAt.plus(10, ChronoUnit.MINUTES));
@@ -206,5 +209,10 @@ public class SeedDataLoader implements CommandLineRunner {
         messageRepository.save(new Message(c, sender, sampleMsg, false, ""));
         timelineService.record(s, ShipmentEventType.NDR_INGESTED, "NDR ingested for " + brand + " (" + reason + ").");
         return c;
+    }
+
+    private LocalDate nextValidIstDate() {
+        LocalDate candidate = LocalDate.now(ZoneId.of("Asia/Kolkata")).plusDays(1);
+        return candidate.getDayOfWeek() == DayOfWeek.SUNDAY ? candidate.plusDays(1) : candidate;
     }
 }

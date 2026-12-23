@@ -19,10 +19,13 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Locale;
 
 @Service
 public class ConversationOrchestrator {
+
+    private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
 
     private final ConversationRepository conversationRepository;
     private final MessageRepository messageRepository;
@@ -72,7 +75,7 @@ public class ConversationOrchestrator {
             conversation.setLanguage(preferredLanguage);
         }
         Shipment shipment = tmsService.ensureEnriched(conversation.getShipment());
-        LocalDate offeredDate = dateValidator.nextValidDate(LocalDate.now().plusDays(1));
+        LocalDate offeredDate = dateValidator.nextValidDate(LocalDate.now(IST).plusDays(1));
         String offeredSlot = "evening";
 
         String reply = geminiConversationService.templateReply(
@@ -257,11 +260,31 @@ public class ConversationOrchestrator {
                         conversation.getLanguage(), "VERIFY_ORDER", scrub.sanitizedText(),
                         shipment.getAwb(), shipment.getReasonCode(), null, null);
             }
+            case "NO_PROMISE" -> {
+                LocalDate next = dateValidator.nextValidDate(LocalDate.now(IST).plusDays(1));
+                conversation.setStatus(ConversationStatus.WAITING_FOR_CUSTOMER);
+                conversation.setLastAction("DECLINED_PROMISE");
+                reply = geminiConversationService.generateReply(
+                        conversation.getLanguage(), "NO_PROMISE", scrub.sanitizedText(),
+                        shipment.getAwb(), shipment.getReasonCode(), next, "evening");
+            }
+            case "REDIRECT" -> {
+                LocalDate next = dateValidator.nextValidDate(LocalDate.now(IST).plusDays(1));
+                conversation.setStatus(ConversationStatus.WAITING_FOR_CUSTOMER);
+                conversation.setLastAction("REDIRECTED_TO_DELIVERY");
+                reply = geminiConversationService.generateReply(
+                        conversation.getLanguage(), "REDIRECT", scrub.sanitizedText(),
+                        shipment.getAwb(), shipment.getReasonCode(), next, "evening");
+            }
             case "AFFIRMATIVE" -> {
-                if (conversation.getPendingActionType() != null) {
+                if (conversation.getStatus() == ConversationStatus.RESOLVED && conversation.getPendingActionType() == null) {
+                    reply = geminiConversationService.templateReply(
+                            conversation.getLanguage(), "REATTEMPT_CONFIRMED", shipment.getAwb(),
+                            shipment.getScheduledDate(), shipment.getScheduledSlot());
+                } else if (conversation.getPendingActionType() != null) {
                     reply = executePendingAction(conversation, shipment, scrub.sanitizedText());
                 } else {
-                    LocalDate next = dateValidator.nextValidDate(LocalDate.now().plusDays(1));
+                    LocalDate next = dateValidator.nextValidDate(LocalDate.now(IST).plusDays(1));
                     conversation.setPendingActionType("RESCHEDULE");
                     conversation.setPendingDate(next);
                     conversation.setPendingSlot("evening");
@@ -272,7 +295,7 @@ public class ConversationOrchestrator {
                 }
             }
             default -> {
-                LocalDate next = dateValidator.nextValidDate(LocalDate.now().plusDays(1));
+                LocalDate next = dateValidator.nextValidDate(LocalDate.now(IST).plusDays(1));
                 conversation.setStatus(ConversationStatus.WAITING_FOR_CUSTOMER);
                 conversation.setLastAction("CLARIFICATION_SENT");
                 reply = geminiConversationService.generateReply(
@@ -313,7 +336,7 @@ public class ConversationOrchestrator {
         if ("RESCHEDULE".equals(pending)) {
             LocalDate date = conversation.getPendingDate() != null
                     ? conversation.getPendingDate()
-                    : dateValidator.nextValidDate(LocalDate.now().plusDays(1));
+                    : dateValidator.nextValidDate(LocalDate.now(IST).plusDays(1));
             String slot = conversation.getPendingSlot() != null ? conversation.getPendingSlot() : "evening";
             rescueActionService.confirmReattempt(conversation, date, slot);
             return geminiConversationService.generateReply(
@@ -334,7 +357,7 @@ public class ConversationOrchestrator {
         }
         return geminiConversationService.templateReply(
                 conversation.getLanguage(), "DEFAULT", shipment.getAwb(),
-                dateValidator.nextValidDate(LocalDate.now().plusDays(1)), "evening");
+                dateValidator.nextValidDate(LocalDate.now(IST).plusDays(1)), "evening");
     }
 
     private boolean matchesPendingOffer(Conversation conv, LocalDate requestedDate, String requestedSlot) {

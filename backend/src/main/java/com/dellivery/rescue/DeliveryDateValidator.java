@@ -55,11 +55,11 @@ public class DeliveryDateValidator {
 
     public LocalDate parseRequestedDate(String rawLower) {
         LocalDate today = LocalDate.now(IST);
-        if (rawLower.contains("today") || rawLower.contains("aaj") || rawLower.contains("आज")) {
-            return today;
-        }
-        if (rawLower.contains("day after") || rawLower.contains("parso")) {
+        if (rawLower.contains("day after") || rawLower.contains("parso") || rawLower.contains("परसों") || rawLower.contains("நாளை மறுநாள்")) {
             return today.plusDays(2);
+        }
+        if (rawLower.contains("today") || rawLower.contains("aaj") || rawLower.contains("आज") || rawLower.contains("இன்று")) {
+            return today;
         }
         if (rawLower.contains("sunday") || rawLower.contains("ravivar")) {
             for (int i = 0; i <= 7; i++) {
@@ -76,7 +76,7 @@ public class DeliveryDateValidator {
         if (rawLower.contains("morning") || rawLower.contains("subah") || rawLower.contains("सुबह") || rawLower.contains("காலை")) {
             return "morning";
         }
-        if (rawLower.contains("afternoon") || rawLower.contains("dopahar") || rawLower.contains("दोपहर")) {
+        if (rawLower.contains("afternoon") || rawLower.contains("dopahar") || rawLower.contains("दोपहर") || rawLower.contains("மதியம்")) {
             return "afternoon";
         }
         if (rawLower.contains("evening") || rawLower.contains("shaam") || rawLower.contains("शाम") || rawLower.contains("மாலை")) {

@@ -53,15 +53,33 @@ public class TmsService {
         if (!tmsClient.isLive()) {
             return 0;
         }
-        TmsNdrPage page = tmsClient.fetchNdrEvents(1, Math.min(limit, 50));
+        int remaining = Math.max(1, limit);
+        int pageNum = 1;
         int ingested = 0;
-        for (TmsNdrSummary item : page.items()) {
-            if (ingestNdr(item.ndrId(), item.awb(), item.brand(), item.reasonCode(),
-                    item.paymentMode(), item.codAmount(), item.customerName(),
-                    item.customerPhone(), item.customerPincode(), item.customerCity(),
-                    item.attemptedAt()).isPresent()) {
-                ingested++;
+        int maxPages = 10; // Guard against exhausting the 30 req/min TMS rate limit in one poll
+
+        while (remaining > 0 && pageNum <= maxPages) {
+            int perPage = Math.min(remaining, 50);
+            TmsNdrPage page = tmsClient.fetchNdrEvents(pageNum, perPage);
+            if (page.items().isEmpty()) {
+                break;
             }
+            for (TmsNdrSummary item : page.items()) {
+                if (ingestNdr(item.ndrId(), item.awb(), item.brand(), item.reasonCode(),
+                        item.paymentMode(), item.codAmount(), item.customerName(),
+                        item.customerPhone(), item.customerPincode(), item.customerCity(),
+                        item.attemptedAt()).isPresent()) {
+                    ingested++;
+                }
+                remaining--;
+                if (remaining <= 0) {
+                    break;
+                }
+            }
+            if (page.nextPage() == null || page.nextPage() <= pageNum) {
+                break;
+            }
+            pageNum = page.nextPage();
         }
         return ingested;
     }

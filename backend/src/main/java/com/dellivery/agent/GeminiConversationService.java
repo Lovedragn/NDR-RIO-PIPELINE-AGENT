@@ -176,6 +176,18 @@ public class GeminiConversationService {
                 case TA -> "உங்கள் விருப்பம் பதிவு செய்யப்பட்டது. இனி செய்திகள் அனுப்பப்பட மாட்டாது.";
                 default -> "Understood — you've been opted out and will not receive any further messages from us.";
             };
+            case "NO_PROMISE" -> switch (lang) {
+                case HI -> "क्षमा करें, मैं छूट, रिफंड या मुफ्त डिलीवरी का वादा नहीं कर सकता। क्या आप " + slotText + " पर दोबारा डिलीवरी चाहते हैं या ऑर्डर वापस (RTO) कर दें?";
+                case HINGLISH -> "Sorry, main discount, refund ya free delivery promise nahi kar sakta. Kya aap " + slotText + " par reattempt chahte hain ya order return (RTO) karein?";
+                case TA -> "மன்னிக்கவும், என்னால் தள்ளுபடி, பணம் திரும்புதல் அல்லது இலவச டெலிவரி வழங்க முடியாது. " + slotText + " அன்று மீண்டும் முயற்சிக்கலாமா அல்லது திருப்பி அனுப்பலாமா?";
+                default -> "I'm unable to offer discounts, refunds, or free delivery. Would you like to schedule a reattempt for " + slotText + ", or return the shipment (RTO)?";
+            };
+            case "REDIRECT" -> switch (lang) {
+                case HI -> "मैं केवल आपके शिपमेंट (" + awb + ") की डिलीवरी में मदद कर सकता हूं। क्या हम इसे " + slotText + " को दोबारा डिलीवर करें?";
+                case HINGLISH -> "Main sirf aapke shipment (" + awb + ") ki delivery mein help kar sakta hoon. Kya hum " + slotText + " ko reattempt karein?";
+                case TA -> "நான் உங்கள் பார்சல் (" + awb + ") டெலிவரிக்கு மட்டுமே உதவ முடியும். " + slotText + " அன்று மீண்டும் முயற்சிக்கலாமா?";
+                default -> "I can only help with your delivery (" + awb + "). Would you like to reschedule for " + slotText + ", update your address, or switch to online payment?";
+            };
             default -> switch (lang) {
                 case HI -> "मैं आपकी कैसे मदद करूं? आप डिलीवरी रीशेड्यूल (" + slotText + "), पता अपडेट, या ऑनलाइन पेमेंट चुन सकते हैं।";
                 case HINGLISH -> "Main kaise help kar sakta hoon? Aap reschedule (" + slotText + "), address update, ya online payment choose kar sakte hain.";
