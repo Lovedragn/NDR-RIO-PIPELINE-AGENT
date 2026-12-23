@@ -57,7 +57,7 @@ export async function apiFetch(path, options = {}, { auth = true } = {}) {
     cache: "no-store",
   });
 
-  if (res.status === 401 && auth && typeof window !== "undefined") {
+  if ((res.status === 401 || res.status === 403) && auth && typeof window !== "undefined") {
     clearAuth();
     window.location.href = "/login";
     throw new Error("Session expired. Please sign in again.");

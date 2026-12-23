@@ -105,11 +105,21 @@ class HybridRoutingTest {
     }
 
     @Test
+    void bareOkAfterStartOfferConfirmsImmediatelyInOneTurn() {
+        Conversation c = freshConv("HYB-START-OK", NdrReason.CUSTOMER_UNAVAILABLE);
+        var offer = orchestrator.sendInitialOutreach(c, Language.EN);
+        assertEquals(ConversationStatus.WAITING_FOR_CONFIRMATION, offer.conversation().getStatus());
+
+        var out = orchestrator.handleCustomerMessage(c, "ok", Language.EN);
+        assertEquals("CONFIRM_PENDING", out.decision().intent());
+        assertEquals(ConversationStatus.RESOLVED, out.conversation().getStatus());
+        verify(tmsService, times(1)).executeReattempt(any(), anyString(), any());
+    }
+
+    @Test
     void soundsGoodAfterConfirmationQuestionConfirmsPendingAction() {
         Conversation c = freshConv("HYB-SG", NdrReason.CUSTOMER_UNAVAILABLE);
         orchestrator.sendInitialOutreach(c, Language.EN);
-        c.setStatus(ConversationStatus.WAITING_FOR_CONFIRMATION);
-        conversationRepository.save(c);
 
         var out = orchestrator.handleCustomerMessage(c, "Sounds good", Language.EN);
         assertEquals(RoutingMethod.DECISION_MODEL, out.decision().processingMethod());
@@ -203,5 +213,59 @@ class HybridRoutingTest {
         assertTrue(((Long) snap.get("javaOnlyCount")) >= 1);
         assertTrue(((Long) snap.get("generativeModelCalls")) >= 1);
         assertTrue(((Long) snap.get("decisionModelCalls")) >= 1);
+    }
+
+    @Test
+    void followUpQuestionAboutPriorRescheduleRoutesToGenerativeAi() {
+        Conversation c = freshConv("HYB-FOLLOWUP", NdrReason.CUSTOMER_UNAVAILABLE);
+        orchestrator.sendInitialOutreach(c, Language.EN);
+
+        var out = orchestrator.handleCustomerMessage(
+                c, "but you said you have reschediled the delivery to tomottow evening?", Language.EN);
+        assertEquals(RoutingMethod.GENERATIVE_MODEL, out.decision().processingMethod());
+        assertEquals("OPEN_CONVERSATION", out.decision().intent());
+        assertTrue(out.decision().needsGenerativeAi());
+    }
+
+    @Test
+    void simpleNoDeclinesPendingActionViaGenerativeAi() {
+        Conversation c = freshConv("HYB-NO", NdrReason.CUSTOMER_UNAVAILABLE);
+        orchestrator.handleCustomerMessage(c, "I want to cancel this order", Language.EN, "ACTION:CANCEL_RTO");
+        assertEquals("RTO_CONFIRM", c.getPendingActionType());
+
+        var out = orchestrator.handleCustomerMessage(c, "no", Language.EN);
+        assertEquals(RoutingMethod.GENERATIVE_MODEL, out.decision().processingMethod());
+        assertNull(out.conversation().getPendingActionType());
+        assertEquals(ConversationStatus.WAITING_FOR_CUSTOMER, out.conversation().getStatus());
+        verify(tmsService, never()).executeRto(any(), anyString(), anyString());
+    }
+
+    @Test
+    void okByeDoesNotTriggerConfirmPendingOrTmsMutation() {
+        Conversation c = freshConv("HYB-BYE", NdrReason.CUSTOMER_UNAVAILABLE);
+        orchestrator.sendInitialOutreach(c, Language.EN);
+        assertEquals(ConversationStatus.WAITING_FOR_CONFIRMATION, c.getStatus());
+
+        var out = orchestrator.handleCustomerMessage(c, "ok bye", Language.EN);
+        assertEquals(RoutingMethod.JAVA_RULE, out.decision().processingMethod());
+        assertEquals("GOODBYE", out.decision().intent());
+        verify(tmsService, never()).executeReattempt(any(), anyString(), any());
+    }
+
+    @Test
+    void prepaidSwitchReturnsPaymentLinkAndStaysWaitingForCustomer() {
+        Conversation c = freshConv("HYB-PREPAID", NdrReason.CUSTOMER_UNAVAILABLE);
+        when(tmsService.executePrepaidSwitch(any(), anyString()))
+                .thenReturn(new TmsWriteResult(true, false, "K-PP", "PREPAID_PENDING", "MOCK",
+                        "https://pay.dellivery.example/TEST-PREPAID"));
+
+        orchestrator.handleCustomerMessage(c, "Switch to online prepaid payment", Language.EN, "ACTION:SWITCH_PREPAID");
+        assertEquals("PREPAID_SWITCH", c.getPendingActionType());
+
+        var out = orchestrator.handleCustomerMessage(c, "ok", Language.EN);
+        assertEquals(ConversationStatus.WAITING_FOR_CUSTOMER, out.conversation().getStatus());
+        assertEquals("PREPAID_LINK_SENT", out.conversation().getLastAction());
+        assertTrue(out.replyMessage().getContent().contains("Prepaid Pending"));
+        assertTrue(out.replyMessage().getContent().contains("https://pay.dellivery.example/TEST-PREPAID"));
     }
 }

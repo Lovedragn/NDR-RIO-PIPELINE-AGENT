@@ -104,7 +104,8 @@ class ConversationOrchestratorIntegrationTest {
         assertEquals("PREPAID_SWITCH", first.conversation().getPendingActionType());
 
         var second = orchestrator.handleCustomerMessage(c, "Yes proceed", Language.EN);
-        assertEquals(ConversationStatus.RESOLVED, second.conversation().getStatus());
+        assertEquals(ConversationStatus.WAITING_FOR_CUSTOMER, second.conversation().getStatus());
+        assertEquals("PREPAID_LINK_SENT", second.conversation().getLastAction());
         assertEquals(PaymentMode.PREPAID, second.conversation().getShipment().getPaymentMode());
     }
 }

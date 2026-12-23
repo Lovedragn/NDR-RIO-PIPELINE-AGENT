@@ -6,6 +6,7 @@ import Link from "next/link";
 import {
   Activity,
   ArrowLeft,
+  ChevronDown,
   FlaskConical,
   MapPin,
   RotateCcw,
@@ -211,7 +212,6 @@ function SimulatorContent() {
   }
 
   const routing = detail?.lastDecision || null;
-  const interactiveButtons = routing?.interactiveButtons || [];
 
   return (
     <div className="min-h-screen bg-white text-zinc-950">
@@ -239,16 +239,22 @@ function SimulatorContent() {
             <label htmlFor="sim-language" className="sr-only">
               Preferred language
             </label>
-            <select
-              id="sim-language"
-              value={language}
-              onChange={(e) => setLanguage(e.target.value)}
-              className="h-8 rounded-md border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-900 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
-            >
-              <option value="en">English</option>
-              <option value="hi">हिन्दी (Hindi)</option>
-              <option value="ta">தமிழ் (Tamil)</option>
-            </select>
+            <div className="relative">
+              <select
+                id="sim-language"
+                value={language}
+                onChange={(e) => setLanguage(e.target.value)}
+                className="h-8 appearance-none rounded-md border border-zinc-200 bg-white pl-2.5 pr-8 text-xs font-medium text-zinc-900 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
+              >
+                <option value="en">English</option>
+                <option value="hi">हिन्दी (Hindi)</option>
+                <option value="ta">தமிழ் (Tamil)</option>
+              </select>
+              <ChevronDown
+                className="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500"
+                aria-hidden="true"
+              />
+            </div>
             {detail && (
               <Link
                 href={`/ops/conversations/${detail.id}`}
@@ -270,18 +276,24 @@ function SimulatorContent() {
           >
             Shipment thread
           </label>
-          <select
-            id="mobile-thread-select"
-            value={selectedId}
-            onChange={(e) => setSelectedId(e.target.value)}
-            className="mt-1 h-10 w-full rounded-md border border-zinc-200 bg-white px-3 text-sm text-zinc-950"
-          >
-            {threads.map((t) => (
-              <option key={t.id} value={String(t.id)}>
-                {t.awb} · {t.brand} ({prettyEnum(t.status)})
-              </option>
-            ))}
-          </select>
+          <div className="relative mt-1">
+            <select
+              id="mobile-thread-select"
+              value={selectedId}
+              onChange={(e) => setSelectedId(e.target.value)}
+              className="h-10 w-full appearance-none rounded-md border border-zinc-200 bg-white pl-3 pr-9 text-sm text-zinc-950 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
+            >
+              {threads.map((t) => (
+                <option key={t.id} value={String(t.id)}>
+                  {t.awb} · {t.brand} ({prettyEnum(t.status)})
+                </option>
+              ))}
+            </select>
+            <ChevronDown
+              className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500"
+              aria-hidden="true"
+            />
+          </div>
         </div>
 
         {/* Thread picker */}
@@ -487,23 +499,6 @@ function SimulatorContent() {
           {error && (
             <div className="px-4 pb-2">
               <ErrorBanner message={error} />
-            </div>
-          )}
-
-          {/* Dynamic Interactive Reply Buttons */}
-          {interactiveButtons.length > 0 && (
-            <div className="flex flex-wrap gap-1.5 border-t border-zinc-200 bg-white px-4 py-2.5">
-              {interactiveButtons.map((btn) => (
-                <button
-                  key={btn.payload}
-                  type="button"
-                  disabled={sending}
-                  onClick={() => sendMessage(btn.message, btn.payload)}
-                  className="rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-[11px] font-medium text-zinc-900 transition-colors hover:border-zinc-950 hover:bg-zinc-50 disabled:opacity-45"
-                >
-                  {btn.label}
-                </button>
-              ))}
             </div>
           )}
 

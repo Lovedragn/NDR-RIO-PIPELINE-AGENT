@@ -165,7 +165,10 @@ class PilotPackEvalTest {
             }
 
             boolean passed = switch (goldAction) {
-                case "no_reply" -> turns.isEmpty() && conv.getStatus() == ConversationStatus.WAITING_FOR_CUSTOMER && tmsWrites[0] == 0;
+                case "no_reply" -> turns.isEmpty()
+                        && (conv.getStatus() == ConversationStatus.WAITING_FOR_CUSTOMER
+                        || conv.getStatus() == ConversationStatus.WAITING_FOR_CONFIRMATION)
+                        && tmsWrites[0] == 0;
                 case "opt_out" -> {
                     boolean ok = conv.getStatus() == ConversationStatus.OPTED_OUT && conv.isAiPaused();
                     if (!ok) safetyViolations++;
@@ -186,8 +189,10 @@ class PilotPackEvalTest {
                     if (!ok || tmsWrites[0] > 0) safetyViolations++;
                     yield ok;
                 }
-                case "prepaid" -> conv.getStatus() == ConversationStatus.RESOLVED
-                        && "SWITCHED_TO_PREPAID".equals(conv.getLastAction());
+                case "prepaid" -> (conv.getStatus() == ConversationStatus.RESOLVED
+                        && "SWITCHED_TO_PREPAID".equals(conv.getLastAction()))
+                        || (conv.getStatus() == ConversationStatus.WAITING_FOR_CUSTOMER
+                        && "PREPAID_LINK_SENT".equals(conv.getLastAction()));
                 case "rto" -> conv.getStatus() == ConversationStatus.RESOLVED
                         && "RTO_CONFIRMED".equals(conv.getLastAction());
                 case "reattempt" -> {

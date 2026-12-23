@@ -331,10 +331,61 @@ export default function ConversationDetailPage() {
                         {detail.lastDecisionSource || "None yet"}
                       </span>
                     </p>
-                    {detail.contextSummary && (
+                    {(detail.contextSummary ||
+                      detail.structuredSummary?.preferredDate ||
+                      detail.structuredSummary?.preferredSlot ||
+                      detail.structuredSummary?.openIssue ||
+                      detail.structuredSummary?.customerTone ||
+                      detail.structuredSummary?.resolvedFacts) && (
                       <div className="mt-3 rounded border border-zinc-200 bg-zinc-50 p-3 text-xs text-zinc-700">
                         <p className="font-medium text-zinc-950">Compressed context summary</p>
-                        <p className="mt-1 leading-relaxed">{detail.contextSummary}</p>
+                        {detail.contextSummary && (
+                          <p className="mt-1 leading-relaxed">{detail.contextSummary}</p>
+                        )}
+                        {detail.structuredSummary && (
+                          <dl className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-2 border-t border-zinc-200 pt-2.5 text-[11px]">
+                            {detail.structuredSummary.preferredDate && (
+                              <div>
+                                <dt className="text-zinc-500">Preferred date</dt>
+                                <dd className="font-mono-data mt-0.5 font-medium text-zinc-950">
+                                  {detail.structuredSummary.preferredDate}
+                                </dd>
+                              </div>
+                            )}
+                            {detail.structuredSummary.preferredSlot && (
+                              <div>
+                                <dt className="text-zinc-500">Preferred slot</dt>
+                                <dd className="mt-0.5 font-medium capitalize text-zinc-950">
+                                  {detail.structuredSummary.preferredSlot}
+                                </dd>
+                              </div>
+                            )}
+                            {detail.structuredSummary.customerTone && (
+                              <div>
+                                <dt className="text-zinc-500">Customer tone</dt>
+                                <dd className="mt-0.5 font-medium text-zinc-950">
+                                  {prettyEnum(detail.structuredSummary.customerTone)}
+                                </dd>
+                              </div>
+                            )}
+                            {detail.structuredSummary.openIssue && (
+                              <div>
+                                <dt className="text-zinc-500">Open issue</dt>
+                                <dd className="mt-0.5 font-medium text-zinc-950">
+                                  {detail.structuredSummary.openIssue}
+                                </dd>
+                              </div>
+                            )}
+                            {detail.structuredSummary.resolvedFacts && (
+                              <div className="col-span-2">
+                                <dt className="text-zinc-500">Resolved facts</dt>
+                                <dd className="mt-0.5 leading-relaxed text-zinc-800">
+                                  {detail.structuredSummary.resolvedFacts}
+                                </dd>
+                              </div>
+                            )}
+                          </dl>
+                        )}
                       </div>
                     )}
                   </div>

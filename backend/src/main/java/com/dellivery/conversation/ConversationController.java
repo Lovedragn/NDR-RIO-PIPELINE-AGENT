@@ -142,7 +142,7 @@ public class ConversationController {
                 c.getLastEscalationScore(), c.getLastDecisionSource(), c.getLastAction(),
                 c.getPendingActionType(), c.getPendingDate(), c.getPendingSlot(),
                 c.isAiPaused(), c.getAssignedAgentEmail(), c.getRemindersSent(),
-                c.getContextSummary(), showAddressCard, lastDecision,
+                c.getContextSummary(), c.toStructuredSummaryMap(), showAddressCard, lastDecision,
                 new ShipmentSummaryDto(s.getId(), s.getAwb(), s.getNdrId(), s.getBrand(),
                         s.getCustomerDisplayName(), s.getCustomerPhoneMasked(),
                         s.getCustomerCity(), s.getCustomerPincode(), s.getReasonCode().name(),
@@ -170,7 +170,7 @@ public class ConversationController {
             Double lastEscalationScore, String lastDecisionSource, String lastAction,
             String pendingActionType, LocalDate pendingDate, String pendingSlot,
             boolean aiPaused, String assignedAgentEmail, int remindersSent,
-            String contextSummary, boolean showAddressCard, Map<String, Object> lastDecision,
+            String contextSummary, Map<String, Object> structuredSummary, boolean showAddressCard, Map<String, Object> lastDecision,
             ShipmentSummaryDto shipment, List<MessageDto> messages, List<EventDto> timeline
     ) {}
 }

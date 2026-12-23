@@ -138,9 +138,40 @@ public class TmsClient {
     }
 
     public TmsWriteResult postSwitchToPrepaid(String awb, String idempotencyKey) {
-        return executeWrite("/v1/shipments/" + awb + "/payment-mode",
-                Map.of("mode", "prepaid"), idempotencyKey,
-                "Payment mode switched to prepaid; payment link triggered");
+        String path = "/v1/shipments/" + awb + "/payment-mode";
+        Map<String, String> body = Map.of("mode", "prepaid");
+        if (!isLive()) {
+            String mockLink = "https://pay.dellivery.example/" + awb;
+            log.info("[TMS MOCK] POST {} key={} payment_mode=PREPAID_PENDING payment_link={}", path, idempotencyKey, mockLink);
+            return new TmsWriteResult(true, false, idempotencyKey, "PREPAID_PENDING", "MOCK", mockLink);
+        }
+        acquireOrThrow();
+        return Retry.decorateSupplier(retry, () -> {
+            try {
+                TmsShipmentDetail detail = restClient.post()
+                        .uri(path)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tmsProps.apiKey())
+                        .header("Idempotency-Key", idempotencyKey)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(body)
+                        .retrieve()
+                        .body(TmsShipmentDetail.class);
+                String paymentMode = detail != null && detail.paymentMode() != null
+                        ? detail.paymentMode()
+                        : "PREPAID_PENDING";
+                String paymentLink = detail != null ? detail.paymentLink() : null;
+                return new TmsWriteResult(true, false, idempotencyKey, paymentMode, "LIVE", paymentLink);
+            } catch (HttpClientErrorException.Conflict e) {
+                log.warn("TMS returned 409 Conflict for POST {} key={}: {}", path, idempotencyKey, e.getResponseBodyAsString());
+                return new TmsWriteResult(false, false, idempotencyKey, e.getResponseBodyAsString(), "CONFLICT_409");
+            } catch (HttpClientErrorException.UnprocessableEntity e) {
+                log.warn("TMS returned 422 Unprocessable for POST {} key={}: {}", path, idempotencyKey, e.getResponseBodyAsString());
+                return new TmsWriteResult(false, false, idempotencyKey, e.getResponseBodyAsString(), "REJECTED_422");
+            } catch (HttpClientErrorException e) {
+                handle429(e);
+                throw e;
+            }
+        }).get();
     }
 
     public TmsWriteResult postRto(String awb, String reason, String idempotencyKey) {
@@ -164,15 +195,19 @@ public class TmsClient {
         acquireOrThrow();
         return Retry.decorateSupplier(retry, () -> {
             try {
-                restClient.post()
+                TmsShipmentDetail detail = restClient.post()
                         .uri(path)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + tmsProps.apiKey())
                         .header("Idempotency-Key", idempotencyKey)
                         .contentType(MediaType.APPLICATION_JSON)
                         .body(body)
                         .retrieve()
-                        .toBodilessEntity();
-                return new TmsWriteResult(true, false, idempotencyKey, successSummary, "LIVE");
+                        .body(TmsShipmentDetail.class);
+                String message = (detail != null && detail.status() != null && !detail.status().isBlank())
+                        ? successSummary + " (status=" + detail.status() + ")"
+                        : successSummary;
+                String paymentLink = detail != null ? detail.paymentLink() : null;
+                return new TmsWriteResult(true, false, idempotencyKey, message, "LIVE", paymentLink);
             } catch (HttpClientErrorException.Conflict e) {
                 log.warn("TMS returned 409 Conflict for POST {} key={}: {}", path, idempotencyKey, e.getResponseBodyAsString());
                 return new TmsWriteResult(false, false, idempotencyKey, e.getResponseBodyAsString(), "CONFLICT_409");

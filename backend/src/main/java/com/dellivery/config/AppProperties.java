@@ -1,6 +1,7 @@
 package com.dellivery.config;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
 
 @ConfigurationProperties(prefix = "app")
 public record AppProperties(
@@ -45,8 +46,22 @@ public record AppProperties(
             int estimatedRescueCostInr,
             int reminderDelayMinutes,
             int maxReminders,
-            boolean seedDemoData
-    ) {}
+            boolean seedDemoData,
+            String customerKeySecret
+    ) {
+        @ConstructorBinding
+        public Rescue {}
+
+        public Rescue(
+                int estimatedRtoCostInr,
+                int estimatedRescueCostInr,
+                int reminderDelayMinutes,
+                int maxReminders,
+                boolean seedDemoData
+        ) {
+            this(estimatedRtoCostInr, estimatedRescueCostInr, reminderDelayMinutes, maxReminders, seedDemoData, null);
+        }
+    }
 
     public record Seed(
             String adminEmail,

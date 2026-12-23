@@ -55,12 +55,12 @@ public class RescueActionService {
         if (shipment.getCustomerPincode() != null && !shipment.getCustomerPincode().isBlank()) {
             try {
                 TmsPincodeResult pinCheck = tmsService.verifyPincode(shipment, shipment.getCustomerPincode());
-                if (!pinCheck.serviceable()) {
+                if (Boolean.FALSE.equals(pinCheck.valid()) || !pinCheck.serviceable()) {
                     return new TmsWriteResult(false, false, null,
                             "Pincode " + shipment.getCustomerPincode() + " is not serviceable.",
                             "UNSERVICEABLE_PINCODE");
                 }
-                if (shipment.getPaymentMode() == PaymentMode.COD && !pinCheck.codAvailable()) {
+                if (shipment.getPaymentMode() == PaymentMode.COD && Boolean.FALSE.equals(pinCheck.codAvailable())) {
                     return new TmsWriteResult(false, false, null,
                             "COD is not available for pincode " + shipment.getCustomerPincode() + ".",
                             "COD_UNAVAILABLE");
@@ -103,7 +103,7 @@ public class RescueActionService {
     public TmsWriteResult updateAddress(Conversation conversation, AddressInput input) {
         Shipment shipment = conversation.getShipment();
         TmsPincodeResult pinCheck = tmsService.verifyPincode(shipment, input.pincode());
-        if (!pinCheck.serviceable()) {
+        if (Boolean.FALSE.equals(pinCheck.valid()) || !pinCheck.serviceable()) {
             throw new IllegalArgumentException("Pincode " + input.pincode() + " is not serviceable by Dellivery.");
         }
 
@@ -156,13 +156,17 @@ public class RescueActionService {
         shipment.setShipmentStatus(ShipmentStatus.SWITCHED_TO_PREPAID);
         shipmentRepository.save(shipment);
 
-        conversation.setStatus(ConversationStatus.RESOLVED);
+        // TMS returns PREPAID_PENDING with next_attempt=null; do not resolve until payment & slot are confirmed
+        conversation.setStatus(ConversationStatus.WAITING_FOR_CUSTOMER);
         conversation.setPendingActionType(null);
-        conversation.setLastAction("SWITCHED_TO_PREPAID");
+        conversation.setLastAction("PREPAID_LINK_SENT");
 
+        String linkDetail = (res.paymentLink() != null && !res.paymentLink().isBlank())
+                ? " link=" + res.paymentLink()
+                : " (no payment_link returned)";
         timelineService.record(shipment, ShipmentEventType.PAYMENT_SWITCHED_PREPAID,
-                "Switched to PREPAID; payment link triggered [key=" + res.idempotencyKey() + ", dedup=" + res.deduplicated() + "]");
-        recordOutcome(conversation, "PREPAID_CONVERSION", true);
+                "Switched to PREPAID_PENDING;" + linkDetail + " [key=" + res.idempotencyKey() + ", dedup=" + res.deduplicated() + "]");
+        recordOutcome(conversation, "PREPAID_PENDING", true);
         return res;
     }
 

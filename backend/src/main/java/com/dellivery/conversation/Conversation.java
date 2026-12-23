@@ -4,6 +4,8 @@ import com.dellivery.shipment.Shipment;
 import jakarta.persistence.*;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 @Entity
 @Table(name = "conversations")
@@ -72,6 +74,24 @@ public class Conversation {
 
     @Column(name = "context_summary_updated_at")
     private Instant contextSummaryUpdatedAt;
+
+    @Column(name = "summary_preferred_date", length = 32)
+    private String summaryPreferredDate;
+
+    @Column(name = "summary_preferred_slot", length = 32)
+    private String summaryPreferredSlot;
+
+    @Column(name = "summary_open_issue", length = 255)
+    private String summaryOpenIssue;
+
+    @Column(name = "summary_customer_tone", length = 64)
+    private String summaryCustomerTone;
+
+    @Column(name = "summary_resolved_facts", length = 1000)
+    private String summaryResolvedFacts;
+
+    @Column(name = "summary_json", length = 2000)
+    private String summaryJson;
 
     @Column(nullable = false)
     private Instant createdAt = Instant.now();
@@ -144,6 +164,31 @@ public class Conversation {
     public void setSummarizedUpToCount(int summarizedUpToCount) { this.summarizedUpToCount = summarizedUpToCount; }
     public Instant getContextSummaryUpdatedAt() { return contextSummaryUpdatedAt; }
     public void setContextSummaryUpdatedAt(Instant contextSummaryUpdatedAt) { this.contextSummaryUpdatedAt = contextSummaryUpdatedAt; }
+    public String getSummaryPreferredDate() { return summaryPreferredDate; }
+    public void setSummaryPreferredDate(String summaryPreferredDate) { this.summaryPreferredDate = summaryPreferredDate; }
+    public String getSummaryPreferredSlot() { return summaryPreferredSlot; }
+    public void setSummaryPreferredSlot(String summaryPreferredSlot) { this.summaryPreferredSlot = summaryPreferredSlot; }
+    public String getSummaryOpenIssue() { return summaryOpenIssue; }
+    public void setSummaryOpenIssue(String summaryOpenIssue) { this.summaryOpenIssue = summaryOpenIssue; }
+    public String getSummaryCustomerTone() { return summaryCustomerTone; }
+    public void setSummaryCustomerTone(String summaryCustomerTone) { this.summaryCustomerTone = summaryCustomerTone; }
+    public String getSummaryResolvedFacts() { return summaryResolvedFacts; }
+    public void setSummaryResolvedFacts(String summaryResolvedFacts) { this.summaryResolvedFacts = summaryResolvedFacts; }
+    public String getSummaryJson() { return summaryJson; }
+    public void setSummaryJson(String summaryJson) { this.summaryJson = summaryJson; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
+
+    public Map<String, Object> toStructuredSummaryMap() {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("preferredDate", summaryPreferredDate);
+        map.put("preferredSlot", summaryPreferredSlot);
+        map.put("openIssue", summaryOpenIssue);
+        map.put("customerTone", summaryCustomerTone);
+        map.put("resolvedFacts", summaryResolvedFacts);
+        map.put("summaryText", contextSummary);
+        map.put("summarizedUpToCount", summarizedUpToCount);
+        map.put("updatedAt", contextSummaryUpdatedAt);
+        return map;
+    }
 }

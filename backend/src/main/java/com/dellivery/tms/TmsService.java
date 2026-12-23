@@ -66,7 +66,7 @@ public class TmsService {
         int maxPages = 10; // Guard against exhausting the 30 req/min TMS rate limit in one poll
 
         while (remaining > 0 && pageNum <= maxPages) {
-            int perPage = Math.min(remaining, 50);
+            int perPage = 50; // Pull max page size so duplicates take fewer TMS API calls
             TmsNdrPage page = tmsClient.fetchNdrEvents(pageNum, perPage);
             if (page.items().isEmpty()) {
                 break;
@@ -77,10 +77,10 @@ public class TmsService {
                         item.customerPhone(), item.customerPincode(), item.customerCity(),
                         item.attemptedAt()).isPresent()) {
                     ingested++;
-                }
-                remaining--;
-                if (remaining <= 0) {
-                    break;
+                    remaining--;
+                    if (remaining <= 0) {
+                        break;
+                    }
                 }
             }
             if (page.nextPage() == null || page.nextPage() <= pageNum) {
@@ -165,8 +165,11 @@ public class TmsService {
         }
         TmsPincodeResult result = tmsClient.checkPincode(normalized);
         pincodeCache.put(normalized, new CachedPincode(result, Instant.now().plus(PINCODE_CACHE_TTL)));
+        String citySuffix = (result.city() != null && !result.city().isBlank())
+                ? " (" + result.city() + ")"
+                : "";
         timelineService.record(shipment, ShipmentEventType.PINCODE_CHECKED,
-                "Pincode " + normalized + " serviceable=" + result.serviceable() + " (" + result.city() + ")");
+                "Pincode " + normalized + " serviceable=" + result.serviceable() + citySuffix);
         return result;
     }
 
@@ -263,11 +266,17 @@ public class TmsService {
             String tmsStatus = detail.status() != null ? detail.status().toUpperCase() : "";
             String tmsPay = detail.paymentMode() != null ? detail.paymentMode().toUpperCase() : "";
             boolean landed = switch (operationType) {
-                case "RESCHEDULE" -> tmsStatus.contains("REATTEMPT") || tmsStatus.contains("RESCHED");
-                case "PREPAID_SWITCH" -> "PREPAID".equals(tmsPay);
+                case "RESCHEDULE" -> tmsStatus.contains("REATTEMPT")
+                        || tmsStatus.contains("RESCHED")
+                        || detail.nextAttempt() != null;
+                case "PREPAID_SWITCH" -> "PREPAID".equals(tmsPay) || "PREPAID_PENDING".equals(tmsPay);
                 case "RTO_CONFIRM" -> tmsStatus.contains("RTO");
-                case "OPT_OUT" -> tmsStatus.contains("OPT");
-                case "ADDRESS_UPDATE" -> tmsStatus.contains("ADDRESS");
+                case "OPT_OUT" -> Boolean.TRUE.equals(detail.optedOut());
+                case "ADDRESS_UPDATE" -> tmsStatus.contains("ADDRESS")
+                        || (detail.address() != null
+                            && detail.address().pincode() != null
+                            && shipment.getCustomerPincode() != null
+                            && detail.address().pincode().equals(shipment.getCustomerPincode()));
                 default -> false;
             };
             if (landed) {

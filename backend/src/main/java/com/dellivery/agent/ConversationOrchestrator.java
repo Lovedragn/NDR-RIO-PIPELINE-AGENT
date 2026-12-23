@@ -41,12 +41,16 @@ public class ConversationOrchestrator {
     private static final Pattern EXACT_THANKS = Pattern.compile(
             "(?i)^\\s*(thanks|thank\\s+you|thx|ty|dhanyavaad|shukriya|धन्यवाद|நன்றி)[!.,\\s]*$"
     );
+    private static final Pattern EXACT_GOODBYE = Pattern.compile(
+            "(?i)^\\s*((ok|okay|k|thanks|thank\\s+you|alright|fine|accha|theek)[,\\s]+)?(bye|byw|goodbye|good\\s+bye|see\\s+you|see\\s+ya|take\\s+care|tc|alvida|tata|अलविदा|பை)(\\s+(thanks|thank\\s+you|for\\s+now))?[!.,\\s]*$"
+    );
     private static final Pattern BARE_AMBIGUOUS_ACK = Pattern.compile(
             "(?i)^\\s*(ok|okay|k|hmm|alright|fine|accha|theek)[!.,\\s]*$"
     );
 
     private final ConversationRepository conversationRepository;
     private final CustomerProfileRepository customerProfileRepository;
+    private final CustomerProfileKeyService customerProfileKeyService;
     private final MessageRepository messageRepository;
     private final ShipmentRepository shipmentRepository;
     private final TmsService tmsService;
@@ -63,6 +67,7 @@ public class ConversationOrchestrator {
 
     public ConversationOrchestrator(ConversationRepository conversationRepository,
                                     CustomerProfileRepository customerProfileRepository,
+                                    CustomerProfileKeyService customerProfileKeyService,
                                     MessageRepository messageRepository,
                                     ShipmentRepository shipmentRepository,
                                     TmsService tmsService,
@@ -78,6 +83,7 @@ public class ConversationOrchestrator {
                                     RoutingMetricsService routingMetrics) {
         this.conversationRepository = conversationRepository;
         this.customerProfileRepository = customerProfileRepository;
+        this.customerProfileKeyService = customerProfileKeyService;
         this.messageRepository = messageRepository;
         this.shipmentRepository = shipmentRepository;
         this.tmsService = tmsService;
@@ -111,7 +117,7 @@ public class ConversationOrchestrator {
         conversation.setPendingActionType("RESCHEDULE");
         conversation.setPendingDate(offeredDate);
         conversation.setPendingSlot(offeredSlot);
-        conversation.setStatus(ConversationStatus.WAITING_FOR_CUSTOMER);
+        conversation.setStatus(ConversationStatus.WAITING_FOR_CONFIRMATION);
         conversation.setLastAction("INITIAL_OFFER_SENT");
         conversation.setLastProcessingMethod(RoutingMethod.JAVA_RULE.name());
         conversation.setLastRoutingReason("Initial outreach template");
@@ -225,6 +231,13 @@ public class ConversationOrchestrator {
             return finishJavaRuleReply(conversation, shipment, d, "THANKS_ACK",
                     shipment.getScheduledDate(), shipment.getScheduledSlot(), startNs);
         }
+        if (EXACT_GOODBYE.matcher(trimmed).matches()) {
+            DecisionResult d = DecisionResult.javaRule(
+                    "GOODBYE", "CALM", false, false, 0.0,
+                    conversation.getLanguage(), "Simple farewell handled by Java rule without mutating shipment");
+            return finishJavaRuleReply(conversation, shipment, d, "GOODBYE_ACK",
+                    shipment.getScheduledDate(), shipment.getScheduledSlot(), startNs);
+        }
 
         // 6. LEVEL 1 — Safety guard: bare "OK" after greeting/no explicit confirmation question MUST clarify, never execute!
         if (BARE_AMBIGUOUS_ACK.matcher(trimmed).matches()
@@ -298,8 +311,15 @@ public class ConversationOrchestrator {
         switch (decision.intent()) {
             case "OPEN_CONVERSATION" -> {
                 LocalDate next = dateValidator.nextValidDate(LocalDate.now(IST).plusDays(1));
-                conversation.setStatus(ConversationStatus.WAITING_FOR_CUSTOMER);
-                conversation.setLastAction("OPEN_CONVERSATION_REPLIED");
+                boolean isDecline = decision.routingReason() != null && decision.routingReason().startsWith("Customer declined pending action");
+                if (isDecline) {
+                    conversation.setPendingActionType(null);
+                    conversation.setStatus(ConversationStatus.WAITING_FOR_CUSTOMER);
+                    conversation.setLastAction("PENDING_ACTION_DECLINED");
+                } else if (conversation.getStatus() != ConversationStatus.RESOLVED) {
+                    conversation.setStatus(ConversationStatus.WAITING_FOR_CUSTOMER);
+                    conversation.setLastAction("OPEN_CONVERSATION_REPLIED");
+                }
                 reply = geminiConversationService.generateReply(
                         conversation.getLanguage(), "OPEN_CONVERSATION", scrub.sanitizedText(),
                         shipment.getAwb(), shipment.getReasonCode(), next, "evening",
@@ -316,7 +336,8 @@ public class ConversationOrchestrator {
                 reply = geminiConversationService.generateReply(
                         conversation.getLanguage(), "EMPATHETIC_COMPLAINT", scrub.sanitizedText(),
                         shipment.getAwb(), shipment.getReasonCode(), next, "evening",
-                        recentHistory, conversation.getStatus().name(), shipmentCtx, decision);
+                        recentHistory, conversation.getContextSummary(), profileNote,
+                        conversation.getStatus().name(), shipmentCtx, decision);
             }
             case "CLARIFY_CONFLICT" -> {
                 conversation.setStatus(ConversationStatus.WAITING_FOR_CUSTOMER);
@@ -324,10 +345,11 @@ public class ConversationOrchestrator {
                 reply = geminiConversationService.generateReply(
                         conversation.getLanguage(), "CLARIFY_CONFLICT", scrub.sanitizedText(),
                         shipment.getAwb(), shipment.getReasonCode(), null, null,
-                        recentHistory, conversation.getStatus().name(), shipmentCtx, decision);
+                        recentHistory, conversation.getContextSummary(), profileNote,
+                        conversation.getStatus().name(), shipmentCtx, decision);
             }
             case "CONFIRM_PENDING" -> reply = executePendingAction(conversation, shipment, scrub.sanitizedText(),
-                    recentHistory, shipmentCtx, decision);
+                    recentHistory, profileNote, shipmentCtx, decision);
             case "RESCHEDULE" -> {
                 LocalDate requestedDate = dateValidator.parseRequestedDate(rawLower);
                 String parsedSlot = dateValidator.parseRequestedSlot(rawLower);
@@ -349,10 +371,11 @@ public class ConversationOrchestrator {
                     reply = geminiConversationService.generateReply(
                             conversation.getLanguage(), hint, scrub.sanitizedText(),
                             shipment.getAwb(), shipment.getReasonCode(), val.suggestedDate(), val.suggestedSlot(),
-                            recentHistory, conversation.getStatus().name(), shipmentCtx, decision);
+                            recentHistory, conversation.getContextSummary(), profileNote,
+                            conversation.getStatus().name(), shipmentCtx, decision);
                 } else if (matchesPendingOffer(conversation, requestedDate, val.suggestedSlot()) && decision.customerAgreed()) {
                     reply = safeExecuteReattempt(conversation, shipment, requestedDate, val.suggestedSlot(),
-                            scrub.sanitizedText(), recentHistory, shipmentCtx, decision);
+                            scrub.sanitizedText(), recentHistory, profileNote, shipmentCtx, decision);
                 } else {
                     conversation.setPendingActionType("RESCHEDULE");
                     conversation.setPendingDate(requestedDate);
@@ -362,7 +385,8 @@ public class ConversationOrchestrator {
                     reply = geminiConversationService.generateReply(
                             conversation.getLanguage(), "ASK_RESCHEDULE_CONFIRM", scrub.sanitizedText(),
                             shipment.getAwb(), shipment.getReasonCode(), requestedDate, val.suggestedSlot(),
-                            recentHistory, conversation.getStatus().name(), shipmentCtx, decision);
+                            recentHistory, conversation.getContextSummary(), profileNote,
+                            conversation.getStatus().name(), shipmentCtx, decision);
                 }
             }
             case "ADDRESS_UPDATE" -> {
@@ -384,7 +408,7 @@ public class ConversationOrchestrator {
             case "SWITCH_TO_PREPAID" -> {
                 if ("PREPAID_SWITCH".equals(conversation.getPendingActionType()) && decision.customerAgreed()) {
                     reply = safeExecutePrepaid(conversation, shipment, scrub.sanitizedText(),
-                            recentHistory, shipmentCtx, decision);
+                            recentHistory, profileNote, shipmentCtx, decision);
                 } else {
                     conversation.setPendingActionType("PREPAID_SWITCH");
                     conversation.setStatus(ConversationStatus.WAITING_FOR_CONFIRMATION);
@@ -392,7 +416,8 @@ public class ConversationOrchestrator {
                     reply = geminiConversationService.generateReply(
                             conversation.getLanguage(), "OFFER_PREPAID", scrub.sanitizedText(),
                             shipment.getAwb(), shipment.getReasonCode(), null, null,
-                            recentHistory, conversation.getStatus().name(), shipmentCtx, decision);
+                            recentHistory, conversation.getContextSummary(), profileNote,
+                            conversation.getStatus().name(), shipmentCtx, decision);
                 }
             }
             case "REFUSE_DELIVERY" -> {
@@ -402,7 +427,8 @@ public class ConversationOrchestrator {
                 reply = geminiConversationService.generateReply(
                         conversation.getLanguage(), "CONFIRM_REFUSAL", scrub.sanitizedText(),
                         shipment.getAwb(), shipment.getReasonCode(), null, null,
-                        recentHistory, conversation.getStatus().name(), shipmentCtx, decision);
+                        recentHistory, conversation.getContextSummary(), profileNote,
+                        conversation.getStatus().name(), shipmentCtx, decision);
             }
             case "ORDER_NOT_RECOGNIZED" -> {
                 conversation.setPendingActionType("RTO_CONFIRM");
@@ -411,7 +437,8 @@ public class ConversationOrchestrator {
                 reply = geminiConversationService.generateReply(
                         conversation.getLanguage(), "VERIFY_ORDER", scrub.sanitizedText(),
                         shipment.getAwb(), shipment.getReasonCode(), null, null,
-                        recentHistory, conversation.getStatus().name(), shipmentCtx, decision);
+                        recentHistory, conversation.getContextSummary(), profileNote,
+                        conversation.getStatus().name(), shipmentCtx, decision);
             }
             case "NO_PROMISE" -> {
                 LocalDate next = dateValidator.nextValidDate(LocalDate.now(IST).plusDays(1));
@@ -420,7 +447,8 @@ public class ConversationOrchestrator {
                 reply = geminiConversationService.generateReply(
                         conversation.getLanguage(), "NO_PROMISE", scrub.sanitizedText(),
                         shipment.getAwb(), shipment.getReasonCode(), next, "evening",
-                        recentHistory, conversation.getStatus().name(), shipmentCtx, decision);
+                        recentHistory, conversation.getContextSummary(), profileNote,
+                        conversation.getStatus().name(), shipmentCtx, decision);
             }
             case "REDIRECT" -> {
                 LocalDate next = dateValidator.nextValidDate(LocalDate.now(IST).plusDays(1));
@@ -429,7 +457,8 @@ public class ConversationOrchestrator {
                 reply = geminiConversationService.generateReply(
                         conversation.getLanguage(), "REDIRECT", scrub.sanitizedText(),
                         shipment.getAwb(), shipment.getReasonCode(), next, "evening",
-                        recentHistory, conversation.getStatus().name(), shipmentCtx, decision);
+                        recentHistory, conversation.getContextSummary(), profileNote,
+                        conversation.getStatus().name(), shipmentCtx, decision);
             }
             case "AFFIRMATIVE" -> {
                 if (conversation.getStatus() == ConversationStatus.RESOLVED && conversation.getPendingActionType() == null) {
@@ -438,7 +467,7 @@ public class ConversationOrchestrator {
                             shipment.getScheduledDate(), shipment.getScheduledSlot());
                 } else if (conversation.getPendingActionType() != null) {
                     reply = executePendingAction(conversation, shipment, scrub.sanitizedText(),
-                            recentHistory, shipmentCtx, decision);
+                            recentHistory, profileNote, shipmentCtx, decision);
                 } else {
                     LocalDate next = dateValidator.nextValidDate(LocalDate.now(IST).plusDays(1));
                     conversation.setStatus(ConversationStatus.WAITING_FOR_CUSTOMER);
@@ -446,7 +475,8 @@ public class ConversationOrchestrator {
                     reply = geminiConversationService.generateReply(
                             conversation.getLanguage(), "CLARIFY_AMBIGUOUS", scrub.sanitizedText(),
                             shipment.getAwb(), shipment.getReasonCode(), next, "evening",
-                            recentHistory, conversation.getStatus().name(), shipmentCtx, decision);
+                            recentHistory, conversation.getContextSummary(), profileNote,
+                            conversation.getStatus().name(), shipmentCtx, decision);
                 }
             }
             default -> {
@@ -457,12 +487,17 @@ public class ConversationOrchestrator {
                             shipment.getScheduledDate(), shipment.getScheduledSlot());
                 } else {
                     LocalDate next = dateValidator.nextValidDate(LocalDate.now(IST).plusDays(1));
-                    conversation.setStatus(ConversationStatus.WAITING_FOR_CUSTOMER);
-                    conversation.setLastAction("CLARIFICATION_SENT");
+                    if (conversation.getStatus() != ConversationStatus.RESOLVED) {
+                        conversation.setStatus(ConversationStatus.WAITING_FOR_CUSTOMER);
+                        conversation.setLastAction("CLARIFICATION_SENT");
+                    }
                     reply = geminiConversationService.generateReply(
-                            conversation.getLanguage(), "CLARIFY_AMBIGUOUS", scrub.sanitizedText(),
+                            conversation.getLanguage(),
+                            conversation.getStatus() == ConversationStatus.RESOLVED ? "OPEN_CONVERSATION" : "CLARIFY_AMBIGUOUS",
+                            scrub.sanitizedText(),
                             shipment.getAwb(), shipment.getReasonCode(), next, "evening",
-                            recentHistory, conversation.getStatus().name(), shipmentCtx, decision);
+                            recentHistory, conversation.getContextSummary(), profileNote,
+                            conversation.getStatus().name(), shipmentCtx, decision);
                 }
             }
         }
@@ -567,7 +602,7 @@ public class ConversationOrchestrator {
                         "CONFIRM_PENDING", "CALM", true, false, 0.0,
                         conversation.getLanguage(), "Interactive Confirm button validated against pending action " + conversation.getPendingActionType());
                 applyDecisionMetadata(conversation, d);
-                String reply = executePendingAction(conversation, shipment, "", "", "", d);
+                String reply = executePendingAction(conversation, shipment, "", "", "", "", d);
                 conversation.setLastOutboundAt(Instant.now());
                 conversationRepository.save(conversation);
                 Message out = messageRepository.save(new Message(conversation, MessageSender.AI_AGENT, reply, false, ""));
@@ -645,7 +680,7 @@ public class ConversationOrchestrator {
     }
 
     private String executePendingAction(Conversation conversation, Shipment shipment, String sanitizedMsg,
-                                        String recentHistory, String shipmentCtx, DecisionResult decision) {
+                                        String recentHistory, String profileNote, String shipmentCtx, DecisionResult decision) {
         String pending = conversation.getPendingActionType();
         if ("RESCHEDULE".equals(pending)) {
             LocalDate date = conversation.getPendingDate() != null
@@ -667,10 +702,11 @@ public class ConversationOrchestrator {
                         conversation.getLanguage(), hint, shipment.getAwb(),
                         recheck.suggestedDate(), recheck.suggestedSlot());
             }
-            return safeExecuteReattempt(conversation, shipment, date, recheck.suggestedSlot(), sanitizedMsg, recentHistory, shipmentCtx, decision);
+            return safeExecuteReattempt(conversation, shipment, date, recheck.suggestedSlot(),
+                    sanitizedMsg, recentHistory, profileNote, shipmentCtx, decision);
         }
         if ("PREPAID_SWITCH".equals(pending)) {
-            return safeExecutePrepaid(conversation, shipment, sanitizedMsg, recentHistory, shipmentCtx, decision);
+            return safeExecutePrepaid(conversation, shipment, sanitizedMsg, recentHistory, profileNote, shipmentCtx, decision);
         }
         if ("RTO_CONFIRM".equals(pending)) {
             var res = rescueActionService.confirmRto(conversation, "CUSTOMER_CONFIRMED_REFUSAL");
@@ -687,7 +723,8 @@ public class ConversationOrchestrator {
     }
 
     private String safeExecuteReattempt(Conversation conversation, Shipment shipment, LocalDate date, String slot,
-                                        String sanitizedMsg, String recentHistory, String shipmentCtx, DecisionResult decision) {
+                                        String sanitizedMsg, String recentHistory, String profileNote,
+                                        String shipmentCtx, DecisionResult decision) {
         var res = rescueActionService.confirmReattempt(conversation, date, slot);
         if (!res.success()) {
             String mode = res.mode() != null ? res.mode() : "";
@@ -721,20 +758,35 @@ public class ConversationOrchestrator {
         return geminiConversationService.generateReply(
                 conversation.getLanguage(), "REATTEMPT_CONFIRMED", sanitizedMsg,
                 shipment.getAwb(), shipment.getReasonCode(), date, slot,
-                recentHistory, conversation.getStatus().name(), shipmentCtx, decision);
+                recentHistory, conversation.getContextSummary(), profileNote,
+                conversation.getStatus().name(), shipmentCtx, decision);
     }
 
     private String safeExecutePrepaid(Conversation conversation, Shipment shipment,
-                                      String sanitizedMsg, String recentHistory, String shipmentCtx, DecisionResult decision) {
+                                      String sanitizedMsg, String recentHistory, String profileNote,
+                                      String shipmentCtx, DecisionResult decision) {
         var res = rescueActionService.switchToPrepaid(conversation);
         if (!res.success()) {
             return geminiConversationService.templateReply(
                     conversation.getLanguage(), "TMS_WRITE_FAILED", shipment.getAwb(), null, null);
         }
+        String link = res.paymentLink();
+        if (link != null && !link.isBlank()) {
+            return switch (conversation.getLanguage()) {
+                case HI -> "आपका शिपमेंट (" + shipment.getAwb() + ") Prepaid Pending में बदल दिया गया है। कृपया नीचे दिए गए लिंक से ऑनलाइन भुगतान पूरा करें:\n"
+                        + link + "\nभुगतान की पुष्टि होते ही हम आपकी डिलीवरी शेड्यूल कर देंगे।";
+                case TA -> "உங்கள் பார்சல் (" + shipment.getAwb() + ") Prepaid Pending ஆக மாற்றப்பட்டுள்ளது. கீழே உள்ள இணைப்பில் ஆன்லைன் கட்டணத்தை முடிக்கவும்:\n"
+                        + link + "\nகட்டணம் உறுதிசெய்யப்பட்டதும் டெலிவரி நேரத்தை திட்டமிடலாம்.";
+                default -> "Your shipment (" + shipment.getAwb() + ") has been switched to Prepaid Pending.\n"
+                        + "Please complete your online payment using the link below:\n" + link
+                        + "\nOnce your payment is confirmed, let us know and we'll schedule your delivery.";
+            };
+        }
         return geminiConversationService.generateReply(
                 conversation.getLanguage(), "PREPAID_CONFIRMED", sanitizedMsg,
                 shipment.getAwb(), shipment.getReasonCode(), null, null,
-                recentHistory, conversation.getStatus().name(), shipmentCtx, decision);
+                recentHistory, conversation.getContextSummary(), profileNote,
+                conversation.getStatus().name(), shipmentCtx, decision);
     }
 
     private void applyDecisionMetadata(Conversation conversation, DecisionResult decision) {
@@ -750,8 +802,11 @@ public class ConversationOrchestrator {
     }
 
     private CustomerProfile getOrCreateProfile(Shipment shipment, Language currentLang) {
-        String phonePart = shipment.getCustomerPhoneMasked() != null ? shipment.getCustomerPhoneMasked() : "unknown";
-        String key = shipment.getBrand() + ":" + phonePart;
+        String key = customerProfileKeyService.computeKey(
+                shipment.getBrand(),
+                shipment.getCustomerPhoneMasked(),
+                shipment.getAwb()
+        );
         return customerProfileRepository.findByCustomerKey(key)
                 .orElseGet(() -> customerProfileRepository.save(new CustomerProfile(key, currentLang)));
     }

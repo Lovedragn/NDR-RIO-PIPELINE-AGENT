@@ -133,6 +133,40 @@ public class FallbackDecisionService {
             );
         }
 
+        // 4c. Follow-up questions, confusion about prior turns, or polite declines -> System Two Generative AI
+        // Must run BEFORE keyword RESCHEDULE/REFUSE so messages like
+        // "but you said you rescheduled to tomorrow evening?" aren't hijacked by "tomorrow"/"evening".
+        boolean referencesPriorTurn = containsAny(lower,
+                "but you said", "you said", "you told", "earlier you", "didn't you", "didnt you",
+                "have you", "did you", "is my order", "what happened", "anything else",
+                "what's the status", "whats the status", "already confirmed", "already switched",
+                "wait what", "hold on", "i thought", "why did you", "explain", "still pending",
+                "confus", "don't understand", "dont understand", "abhi tak", "pehle kaha", "kya hua");
+        boolean isComplexQuestion = text.contains("?")
+                && (text.split("\\s+").length >= 6 || lower.startsWith("but ") || lower.startsWith("why ")
+                || lower.startsWith("what ") || lower.startsWith("how ") || lower.startsWith("did ")
+                || lower.startsWith("have ") || lower.startsWith("is "));
+        boolean isSimpleDecline = lower.matches("^(no|nope|nah|nahi|no thanks|not now|mat karo|cancel mat)[!.,\\s]*$");
+        boolean isPrepaidKeyword = containsAny(lower, "online", "upi", "prepaid", "cash", "pay", "ऑनलाइन", "यूपीआई", "नकद नहीं", "ஆன்லைன்", "ஆன்லைனில்", "பணம் இல்லை");
+        boolean isOffTopicKeyword = containsAny(lower, "match", "cricket", "score", "recommend", "good phone", "accha phone",
+                "weather", "joke", "movie", "मैच", "மேட்ச்", "ஜெயித்தார்");
+        if (referencesPriorTurn || (isComplexQuestion && !isPrepaidKeyword && !isOffTopicKeyword)
+                || (isSimpleDecline && pendingAction != null && !pendingAction.isBlank())) {
+            return new DecisionResult(
+                    "OPEN_CONVERSATION", 0.62,
+                    Map.of("OPEN_CONVERSATION", 0.62, "GENERAL_QUERY", 0.38),
+                    referencesPriorTurn ? "CONFUSED" : "CALM",
+                    Map.of("CONFUSED", referencesPriorTurn ? 0.72 : 0.15, "CALM", referencesPriorTurn ? 0.28 : 0.85),
+                    false, false, 0.12, lang, "FALLBACK_RULES",
+                    referencesPriorTurn ? merge(emotions, "CONFUSION") : emotions,
+                    urgency, referencesPriorTurn, true,
+                    referencesPriorTurn || isComplexQuestion
+                            ? "Complex follow-up question referencing conversation context; routed to generative AI"
+                            : "Customer declined pending action (" + pendingAction + "); routed to generative AI",
+                    RoutingMethod.GENERATIVE_MODEL
+            );
+        }
+
         // 5. Explicit request for human agent
         if (containsAny(lower, "ten times", "called you", "why haven't", "talk to human", "agent", "manager",
                 "frustrated", "angry", "irritated", "complaint", "escalate", "gussa", "human se baat",
@@ -331,6 +365,9 @@ public class FallbackDecisionService {
     }
 
     private boolean containsAgreement(String lower) {
+        if (containsAny(lower, "bye", "byw", "goodbye", "good bye", "see you", "see ya", "take care", "alvida", "tata", "अलविदा", "பை")) {
+            return false;
+        }
         return containsAny(lower, "yes", "yeah", "yep", "ok", "okay", "sure", "confirm", "fine", "works",
                 "sounds good", "let's do it", "lets do it", "proceed", "go ahead", "correct",
                 "haan", "han", "theek", "thik", "kar do", "sahi",

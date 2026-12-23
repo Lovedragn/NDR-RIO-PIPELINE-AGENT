@@ -90,8 +90,18 @@ public class GeminiConversationService {
     public String summarizeTurns(String previousSummary, String olderTurns, String status,
                                  String intent, String sentiment) {
         String deterministic = buildDeterministicSummary(previousSummary, olderTurns, status, intent, sentiment);
+        String refined = refineSummaryWithGemini(previousSummary, olderTurns, status, intent, sentiment);
+        return refined != null ? refined : deterministic;
+    }
+
+    /**
+     * Calls Gemini to refine a PII-scrubbed conversation summary.
+     * Returns null when Gemini is not live-configured, input is blank, or the call fails.
+     */
+    public String refineSummaryWithGemini(String previousSummary, String olderTurns, String status,
+                                          String intent, String sentiment) {
         if (!props.isLiveConfigured() || olderTurns == null || olderTurns.isBlank()) {
-            return deterministic;
+            return null;
         }
         try {
             String prompt = """
@@ -122,10 +132,10 @@ public class GeminiConversationService {
             String text = root != null
                     ? root.path("candidates").path(0).path("content").path("parts").path(0).path("text").asText("")
                     : "";
-            return text.isBlank() ? deterministic : text.trim();
+            return text.isBlank() ? null : text.trim();
         } catch (RuntimeException ex) {
             metrics.recordAiFailure();
-            return deterministic;
+            return null;
         }
     }
 
@@ -161,11 +171,15 @@ public class GeminiConversationService {
                 Reply naturally in 1-3 short sentences in %s.
                 Rules:
                 - If the customer introduces themselves or asks who you are, greet them warmly by name if provided, introduce yourself as Dellivery's shipment rescue assistant for this AWB, and offer help gently.
+                - Carefully read the recent conversation history and answer follow-up questions accurately (for example, if COD was unavailable and the shipment was switched to prepaid, explain what actually happened — do NOT repeat an old reschedule question).
+                - If State is RESOLVED, confirm the completed status clearly and do NOT re-offer the reschedule/address/prepaid menu unless the customer asks to change it.
+                - If the customer declined a pending action (e.g. said "no" to cancellation), reassure them clearly and ask how they'd prefer to proceed.
                 - Acknowledge customer frustration, urgency, or special occasions naturally.
                 - NEVER interpret a complaint about the delivery agent as an order cancellation.
                 - NEVER promise discounts, refunds, or free delivery.
                 - NEVER ask for raw phone numbers or street addresses in chat (direct to the secure Address Card instead).
-                - NEVER claim a delivery/reattempt/cancellation/prepaid switch is already completed unless Required Action says CONFIRMED.
+                - If Required Action is ASK_RESCHEDULE_CONFIRM, you MUST end with a clear confirmation question and NEVER say "You're all set" or claim it is already scheduled.
+                - NEVER claim a delivery/reattempt/cancellation/prepaid switch is already completed unless Required Action says CONFIRMED or State is RESOLVED.
                 - Avoid repeating questions already answered in conversation history.
                 - Allowed actions: reschedule (today to +3 days IST, no Sundays, morning/afternoon/evening), secure address update, switch COD to prepaid, confirm RTO only if customer clearly wants cancellation, human escalation.
                 Shipment context: %s | AWB: %s | NDR Reason: %s | State: %s
@@ -260,10 +274,15 @@ public class GeminiConversationService {
                 case TA -> "நன்றி! வேறு உதவி தேவைப்பட்டால் தெரிவிக்கவும்.";
                 default -> "Great! You're welcome. Let me know if you need anything else for shipment " + awb + ".";
             };
+            case "GOODBYE_ACK" -> switch (lang) {
+                case HI -> "धन्यवाद! आपका दिन शुभ हो। शिपमेंट (" + awb + ") के लिए कभी भी संदेश करें।";
+                case TA -> "நன்றி! இனிய நாளாக அமையட்டும். பார்சல் (" + awb + ") குறித்து எப்போது வேண்டுமானாலும் தொடர்புகொள்ளலாம்.";
+                default -> "Okay, take care! Let us know anytime if you need help with shipment " + awb + ".";
+            };
             case "INITIAL_OFFER" -> switch (lang) {
                 case HI -> "नमस्ते! आपके COD शिपमेंट (" + awb + ") की डिलीवरी पूरी नहीं हो पाई। क्या हम इसे " + slotText + " को दोबारा डिलीवर करें? आप पता बदल सकते हैं या ऑनलाइन भुगतान भी चुन सकते हैं।";
                 case TA -> "வணக்கம்! உங்கள் COD பார்சல் (" + awb + ") டெலிவரி செய்ய முடியவில்லை. " + slotText + " அன்று மீண்டும் முயற்சிக்கலாமா? முகவரியை மாற்றவோ ஆன்லைன் கட்டணம் செலுத்தவோ முடியும்.";
-                default -> "Hi! We couldn't complete delivery for your COD shipment (" + awb + "). Shall we reattempt on " + slotText + "? You can also update your address or switch to online payment.";
+                default -> "Hi! We couldn't complete delivery for your COD shipment (" + awb + "). Shall we reattempt on " + slotText + "?";
             };
             case "REMINDER" -> switch (lang) {
                 case HI -> "रिमाइंडर: आपका शिपमेंट (" + awb + ") हमारे पास सुरक्षित है। कृपया बताएं कि क्या हम " + slotText + " को डिलीवरी करें, अन्यथा हमारी टीम आपसे संपर्क करेगी।";
@@ -326,9 +345,9 @@ public class GeminiConversationService {
                 default -> "Yes, you can switch this COD shipment to online (prepaid) payment. Would you like me to proceed and send the payment link?";
             };
             case "PREPAID_CONFIRMED" -> switch (lang) {
-                case HI -> "धन्यवाद! आपका पेमेंट मोड PREPAID में बदल दिया गया है। पेमेंट लिंक जल्द ही शेयर किया जाएगा।";
-                case TA -> "நன்றி! உங்கள் கட்டண முறை PREPAID ஆக மாற்றப்பட்டது. கட்டண இணைப்பு அனுப்பப்படும்.";
-                default -> "Confirmed! Your shipment has been switched to PREPAID and a payment link has been triggered.";
+                case HI -> "आपका शिपमेंट (" + awb + ") Prepaid Pending में बदल दिया गया है। भुगतान की पुष्टि होते ही हम आपकी डिलीवरी शेड्यूल कर देंगे।";
+                case TA -> "உங்கள் பார்சல் (" + awb + ") Prepaid Pending ஆக மாற்றப்பட்டுள்ளது. கட்டணம் உறுதிசெய்யப்பட்டதும் டெலிவரி நேரத்தை திட்டமிடலாம்.";
+                default -> "Your shipment (" + awb + ") has been switched to Prepaid Pending. Once your online payment is confirmed, let us know and we'll schedule your delivery.";
             };
             case "CONFIRM_REFUSAL" -> switch (lang) {
                 case HI -> "क्या आप वाकई इस ऑर्डर (" + awb + ") को लेने से मना करना चाहते हैं और इसे वापस (RTO) भेज दें?";
