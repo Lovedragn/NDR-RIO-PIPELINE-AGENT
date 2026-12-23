@@ -167,12 +167,15 @@ function SimulatorContent() {
     setSending(true);
     setError("");
     try {
+      const threadLang = detail?.language || "en";
+      const query = language && language !== threadLang ? `?language=${language}` : "";
       const data = await apiFetch(
-        `/api/simulator/conversations/${selectedId}/start?language=${language}`,
+        `/api/simulator/conversations/${selectedId}/start${query}`,
         { method: "POST" },
         { auth: false }
       );
       setDetail(data);
+      setLanguage(data.language || "en");
       loadMetrics();
     } catch (err) {
       setError(err.message);

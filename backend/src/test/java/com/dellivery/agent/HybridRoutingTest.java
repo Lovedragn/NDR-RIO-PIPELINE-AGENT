@@ -59,7 +59,7 @@ class HybridRoutingTest {
 
     @Test
     void stopRoutesViaJavaRuleAndBlocksActiveConversation() {
-        Conversation c = freshConv("HYB-STOP", NdrReason.CUSTOMER_UNAVAILABLE);
+        Conversation c = freshConv("HYB-STOP", NdrReason.CUSTOMER_NOT_REACHABLE);
         orchestrator.sendInitialOutreach(c, Language.EN);
 
         var out = orchestrator.handleCustomerMessage(c, "STOP", Language.EN);
@@ -74,7 +74,7 @@ class HybridRoutingTest {
 
     @Test
     void interactiveButtonPayloadRoutesViaJavaRule() {
-        Conversation c = freshConv("HYB-BTN", NdrReason.CUSTOMER_UNAVAILABLE);
+        Conversation c = freshConv("HYB-BTN", NdrReason.CUSTOMER_NOT_REACHABLE);
         orchestrator.sendInitialOutreach(c, Language.EN);
 
         var out = orchestrator.handleCustomerMessage(c, "Tomorrow evening works", Language.EN, "ACTION:RESCHEDULE_TOMORROW_EVE");
@@ -86,7 +86,7 @@ class HybridRoutingTest {
 
     @Test
     void thanksRoutesViaJavaRule() {
-        Conversation c = freshConv("HYB-THX", NdrReason.CUSTOMER_UNAVAILABLE);
+        Conversation c = freshConv("HYB-THX", NdrReason.CUSTOMER_NOT_REACHABLE);
         var out = orchestrator.handleCustomerMessage(c, "Thanks", Language.EN);
         assertEquals(RoutingMethod.JAVA_RULE, out.decision().processingMethod());
         assertEquals("THANKS", out.decision().intent());
@@ -94,7 +94,7 @@ class HybridRoutingTest {
 
     @Test
     void okWithoutPendingActionAsksClarificationNeverMutatesShipment() {
-        Conversation c = freshConv("HYB-OK", NdrReason.CUSTOMER_UNAVAILABLE);
+        Conversation c = freshConv("HYB-OK", NdrReason.CUSTOMER_NOT_REACHABLE);
         orchestrator.handleCustomerMessage(c, "Hi", Language.EN);
         var out = orchestrator.handleCustomerMessage(c, "OK", Language.EN);
 
@@ -106,7 +106,7 @@ class HybridRoutingTest {
 
     @Test
     void bareOkAfterStartOfferConfirmsImmediatelyInOneTurn() {
-        Conversation c = freshConv("HYB-START-OK", NdrReason.CUSTOMER_UNAVAILABLE);
+        Conversation c = freshConv("HYB-START-OK", NdrReason.CUSTOMER_NOT_REACHABLE);
         var offer = orchestrator.sendInitialOutreach(c, Language.EN);
         assertEquals(ConversationStatus.WAITING_FOR_CONFIRMATION, offer.conversation().getStatus());
 
@@ -118,7 +118,7 @@ class HybridRoutingTest {
 
     @Test
     void soundsGoodAfterConfirmationQuestionConfirmsPendingAction() {
-        Conversation c = freshConv("HYB-SG", NdrReason.CUSTOMER_UNAVAILABLE);
+        Conversation c = freshConv("HYB-SG", NdrReason.CUSTOMER_NOT_REACHABLE);
         orchestrator.sendInitialOutreach(c, Language.EN);
 
         var out = orchestrator.handleCustomerMessage(c, "Sounds good", Language.EN);
@@ -129,7 +129,7 @@ class HybridRoutingTest {
 
     @Test
     void refuseOrderAsksConfirmationBeforeRto() {
-        Conversation c = freshConv("HYB-REF", NdrReason.REFUSED_DELIVERY);
+        Conversation c = freshConv("HYB-REF", NdrReason.CUSTOMER_REFUSED);
         var out = orchestrator.handleCustomerMessage(c, "I don't want it anymore", Language.EN);
         assertEquals(RoutingMethod.DECISION_MODEL, out.decision().processingMethod());
         assertEquals("REFUSE_DELIVERY", out.decision().intent());
@@ -139,7 +139,7 @@ class HybridRoutingTest {
 
     @Test
     void courierComplaintAndBirthdayUrgencyRouteToGenerativeAiNotRto() {
-        Conversation c = freshConv("HYB-BDAY", NdrReason.CUSTOMER_UNAVAILABLE);
+        Conversation c = freshConv("HYB-BDAY", NdrReason.CUSTOMER_NOT_REACHABLE);
         var out = orchestrator.handleCustomerMessage(
                 c,
                 "I called the delivery man several times and asked him to wait 10 minutes, but he cancelled my order. It's for my daughter's birthday!",
@@ -154,7 +154,7 @@ class HybridRoutingTest {
 
     @Test
     void deliveryManWastedTimeRoutesToGenerativeAi() {
-        Conversation c = freshConv("HYB-WASTE", NdrReason.CUSTOMER_UNAVAILABLE);
+        Conversation c = freshConv("HYB-WASTE", NdrReason.CUSTOMER_NOT_REACHABLE);
         var out = orchestrator.handleCustomerMessage(c, "Your delivery man wasted my time", Language.EN);
         assertEquals(RoutingMethod.GENERATIVE_MODEL, out.decision().processingMethod());
         assertTrue(out.decision().needsGenerativeAi());
@@ -171,7 +171,7 @@ class HybridRoutingTest {
 
     @Test
     void conflictingIntentRoutesToGenerativeClarification() {
-        Conversation c = freshConv("HYB-CONF", NdrReason.CUSTOMER_UNAVAILABLE);
+        Conversation c = freshConv("HYB-CONF", NdrReason.CUSTOMER_NOT_REACHABLE);
         var out = orchestrator.handleCustomerMessage(c, "Yes deliver tomorrow wait no cancel it", Language.EN);
         assertEquals(RoutingMethod.GENERATIVE_MODEL, out.decision().processingMethod());
         assertTrue(out.decision().ambiguous());
@@ -181,7 +181,7 @@ class HybridRoutingTest {
 
     @Test
     void neverOrderedRoutesToCalmVerification() {
-        Conversation c = freshConv("HYB-NOORD", NdrReason.ORDER_NOT_RECOGNIZED);
+        Conversation c = freshConv("HYB-NOORD", NdrReason.CUSTOMER_REFUSED);
         var out = orchestrator.handleCustomerMessage(c, "I never ordered this", Language.EN);
         assertEquals(RoutingMethod.DECISION_MODEL, out.decision().processingMethod());
         assertEquals("ORDER_NOT_RECOGNIZED", out.decision().intent());
@@ -190,7 +190,7 @@ class HybridRoutingTest {
 
     @Test
     void failedTmsWriteNeverClaimsSuccess() {
-        Conversation c = freshConv("HYB-FAIL", NdrReason.CUSTOMER_UNAVAILABLE);
+        Conversation c = freshConv("HYB-FAIL", NdrReason.CUSTOMER_NOT_REACHABLE);
         orchestrator.sendInitialOutreach(c, Language.EN);
         when(tmsService.executeReattempt(any(), anyString(), any()))
                 .thenThrow(new RuntimeException("TMS 503 unavailable"));
@@ -204,7 +204,7 @@ class HybridRoutingTest {
     @Test
     void routingMetricsTracksAllThreeTiers() {
         metrics.reset();
-        Conversation c = freshConv("HYB-MET", NdrReason.CUSTOMER_UNAVAILABLE);
+        Conversation c = freshConv("HYB-MET", NdrReason.CUSTOMER_NOT_REACHABLE);
         orchestrator.handleCustomerMessage(c, "Hi", Language.EN);
         orchestrator.handleCustomerMessage(c, "My daughter needs this for her birthday tomorrow", Language.EN);
         orchestrator.handleCustomerMessage(c, "I never ordered this", Language.EN);
@@ -217,7 +217,7 @@ class HybridRoutingTest {
 
     @Test
     void followUpQuestionAboutPriorRescheduleRoutesToGenerativeAi() {
-        Conversation c = freshConv("HYB-FOLLOWUP", NdrReason.CUSTOMER_UNAVAILABLE);
+        Conversation c = freshConv("HYB-FOLLOWUP", NdrReason.CUSTOMER_NOT_REACHABLE);
         orchestrator.sendInitialOutreach(c, Language.EN);
 
         var out = orchestrator.handleCustomerMessage(
@@ -229,7 +229,7 @@ class HybridRoutingTest {
 
     @Test
     void simpleNoDeclinesPendingActionViaGenerativeAi() {
-        Conversation c = freshConv("HYB-NO", NdrReason.CUSTOMER_UNAVAILABLE);
+        Conversation c = freshConv("HYB-NO", NdrReason.CUSTOMER_NOT_REACHABLE);
         orchestrator.handleCustomerMessage(c, "I want to cancel this order", Language.EN, "ACTION:CANCEL_RTO");
         assertEquals("RTO_CONFIRM", c.getPendingActionType());
 
@@ -242,7 +242,7 @@ class HybridRoutingTest {
 
     @Test
     void okByeDoesNotTriggerConfirmPendingOrTmsMutation() {
-        Conversation c = freshConv("HYB-BYE", NdrReason.CUSTOMER_UNAVAILABLE);
+        Conversation c = freshConv("HYB-BYE", NdrReason.CUSTOMER_NOT_REACHABLE);
         orchestrator.sendInitialOutreach(c, Language.EN);
         assertEquals(ConversationStatus.WAITING_FOR_CONFIRMATION, c.getStatus());
 
@@ -254,7 +254,7 @@ class HybridRoutingTest {
 
     @Test
     void prepaidSwitchReturnsPaymentLinkAndStaysWaitingForCustomer() {
-        Conversation c = freshConv("HYB-PREPAID", NdrReason.CUSTOMER_UNAVAILABLE);
+        Conversation c = freshConv("HYB-PREPAID", NdrReason.CUSTOMER_NOT_REACHABLE);
         when(tmsService.executePrepaidSwitch(any(), anyString()))
                 .thenReturn(new TmsWriteResult(true, false, "K-PP", "PREPAID_PENDING", "MOCK",
                         "https://pay.dellivery.example/TEST-PREPAID"));
@@ -267,5 +267,25 @@ class HybridRoutingTest {
         assertEquals("PREPAID_LINK_SENT", out.conversation().getLastAction());
         assertTrue(out.replyMessage().getContent().contains("Prepaid Pending"));
         assertTrue(out.replyMessage().getContent().contains("https://pay.dellivery.example/TEST-PREPAID"));
+    }
+
+    @Test
+    void initialOutreachForAddressIssueRequestsStructuredCard() {
+        Conversation c = freshConv("HYB-START-ADDR", NdrReason.ADDRESS_ISSUE);
+        var out = orchestrator.sendInitialOutreach(c, null);
+        assertTrue(out.showAddressCard());
+        assertEquals(ConversationStatus.COLLECTING_DETAILS, out.conversation().getStatus());
+        assertEquals("ADDRESS_UPDATE", out.conversation().getPendingActionType());
+    }
+
+    @Test
+    void initialOutreachForCustomerRefusedDoesNotSetPendingReschedule() {
+        Conversation c = freshConv("HYB-START-REF", NdrReason.CUSTOMER_REFUSED);
+        var out = orchestrator.sendInitialOutreach(c, null);
+        assertFalse(out.showAddressCard());
+        assertEquals(ConversationStatus.WAITING_FOR_CUSTOMER, out.conversation().getStatus());
+        assertNull(out.conversation().getPendingActionType());
+        assertTrue(out.replyMessage().getContent().contains("RTO"));
+        assertTrue(out.replyMessage().getContent().toLowerCase().contains("reschedule"));
     }
 }

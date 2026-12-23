@@ -94,23 +94,23 @@ public class SeedDataLoader implements CommandLineRunner {
     private void seedDemoShipments() {
         Instant now = Instant.now();
 
-        // 1. Waiting English reschedule
-        createSeedCase("DLV100001", "NDR-9001", "KalaWear", "Arjun Mehta", "******4821", "560034", "Bengaluru",
-                NdrReason.CUSTOMER_UNAVAILABLE, new BigDecimal("1499"), Language.EN,
+        // 1. COD_NOT_READY (en)
+        createSeedCase("DLV100001", "NDR-9001", "Plum", "Vikram Yadav", "******2443", "500054", "Hyderabad",
+                NdrReason.COD_NOT_READY, new BigDecimal("899"), Language.EN,
                 ConversationStatus.WAITING_FOR_CUSTOMER, ShipmentStatus.NDR_OPEN, null, null, null,
                 now.minus(3, ChronoUnit.HOURS), "RESCHEDULE",
-                "Hi! We couldn't complete delivery for your COD shipment (DLV100001). Shall we reattempt tomorrow evening?");
+                "Hi! Delivery for your COD shipment (DLV100001) couldn't be completed because cash wasn't ready. Would you like to switch to online (prepaid) payment, or reattempt COD delivery tomorrow evening?");
 
-        // 2. Address issue (ready to show structured address card)
-        createSeedCase("DLV100002", "NDR-9002", "VedaGlow", "Sneha Iyer", "******7310", "600040", "Chennai",
-                NdrReason.ADDRESS_ISSUE, new BigDecimal("849"), Language.TA,
+        // 2. ADDRESS_ISSUE (ta)
+        createSeedCase("DLV100002", "NDR-9002", "Bombay Shaving Co", "Sneha Iyer", "******7310", "600040", "Chennai",
+                NdrReason.ADDRESS_ISSUE, new BigDecimal("799"), Language.TA,
                 ConversationStatus.COLLECTING_DETAILS, ShipmentStatus.NDR_OPEN, "ADDRESS_UPDATE", "CALM", 0.11,
                 now.minus(2, ChronoUnit.HOURS), "ADDRESS_UPDATE",
-                "உங்கள் பாதுகாப்புக்காக சாட்டில் முகவரியை எழுத வேண்டாம். கீழே உள்ள பாதுகாப்பான முகவரி படிவத்தைப் பயன்படுத்தவும்.");
+                "உங்கள் பாதுகாப்புக்காக சாட்டில் முகவரியை எழுத வேண்டாம். கீழே உள்ள பாதுகாப்பான முகவரி படிவத்தில் வீட்டு எண், தெரு, அடையாளம், நகரம் மற்றும் பின்கோடை நிரப்பவும்.");
 
-        // 3. Escalated angry customer
-        Conversation c3 = createSeedCase("DLV100003", "NDR-9003", "ByteCart", "Rohan Sharma", "******9154", "110048", "Delhi NCR",
-                NdrReason.CUSTOMER_UNAVAILABLE, new BigDecimal("2999"), Language.EN,
+        // 3. Escalated angry customer (en, CUSTOMER_NOT_REACHABLE)
+        Conversation c3 = createSeedCase("DLV100003", "NDR-9003", "boAt", "Rohan Sharma", "******9154", "110048", "Delhi NCR",
+                NdrReason.CUSTOMER_NOT_REACHABLE, new BigDecimal("1199"), Language.EN,
                 ConversationStatus.ESCALATED, ShipmentStatus.ESCALATED, "REQUEST_HUMAN", "ANGRY", 0.94,
                 now.minus(5, ChronoUnit.HOURS), null,
                 "I have called you ten times! Why haven't you delivered?");
@@ -121,9 +121,9 @@ public class SeedDataLoader implements CommandLineRunner {
                 "I'm sorry for the trouble you've experienced. I'm handing this conversation directly to a human support agent right now.", false, ""));
         timelineService.record(c3.getShipment(), ShipmentEventType.ESCALATED_HUMAN, "Angry sentiment detected (0.94); paused AI for human desk.");
 
-        // 4. Resolved reschedule (Hindi)
-        Conversation c4 = createSeedCase("DLV100004", "NDR-9004", "KalaWear", "Vikram Desai", "******2209", "400050", "Mumbai",
-                NdrReason.REQUESTED_RESCHEDULE, new BigDecimal("1299"), Language.HI,
+        // 4. Resolved reschedule (hi, FUTURE_DELIVERY_REQUESTED)
+        Conversation c4 = createSeedCase("DLV100004", "NDR-9004", "Sugar Cosmetics", "Karthik Sharma", "******1895", "400044", "Mumbai",
+                NdrReason.FUTURE_DELIVERY_REQUESTED, new BigDecimal("799"), Language.HI,
                 ConversationStatus.RESOLVED, ShipmentStatus.OUT_FOR_REATTEMPT, "RESCHEDULE", "CALM", 0.05,
                 now.minus(6, ChronoUnit.HOURS), null,
                 "Haan ji, kal shaam bhej do please.");
@@ -134,9 +134,9 @@ public class SeedDataLoader implements CommandLineRunner {
         outcomeRepository.save(new RescueOutcome(c4.getShipment(), c4, "RESCHEDULED_REATTEMPT", true, 420, 12, 175));
         timelineService.record(c4.getShipment(), ShipmentEventType.REATTEMPT_SCHEDULED, "Reattempt confirmed for tomorrow evening.");
 
-        // 5. Resolved prepaid switch (Hindi)
-        Conversation c5 = createSeedCase("DLV100005", "NDR-9005", "ByteCart", "Pooja Verma", "******6642", "411001", "Pune",
-                NdrReason.CASH_UNAVAILABLE, new BigDecimal("1899"), Language.HI,
+        // 5. Resolved prepaid switch (hi, COD_NOT_READY)
+        Conversation c5 = createSeedCase("DLV100005", "NDR-9005", "Snitch", "Pooja Verma", "******6642", "411001", "Pune",
+                NdrReason.COD_NOT_READY, new BigDecimal("949"), Language.HI,
                 ConversationStatus.RESOLVED, ShipmentStatus.SWITCHED_TO_PREPAID, "SWITCH_TO_PREPAID", "CALM", 0.07,
                 now.minus(8, ChronoUnit.HOURS), null,
                 "मेरे पास अभी कैश नहीं है, ऑनलाइन पेमेंट कर दूं?");
@@ -145,18 +145,18 @@ public class SeedDataLoader implements CommandLineRunner {
         outcomeRepository.save(new RescueOutcome(c5.getShipment(), c5, "PREPAID_CONVERSION", true, 310, 12, 175));
         timelineService.record(c5.getShipment(), ShipmentEventType.PAYMENT_SWITCHED_PREPAID, "Payment mode switched to PREPAID.");
 
-        // 6. RTO confirmed
-        Conversation c6 = createSeedCase("DLV100006", "NDR-9006", "HomeNest", "Kiran Rao", "******5501", "500033", "Hyderabad",
-                NdrReason.REFUSED_DELIVERY, new BigDecimal("2199"), Language.EN,
+        // 6. RTO confirmed (en, CUSTOMER_REFUSED)
+        Conversation c6 = createSeedCase("DLV100006", "NDR-9006", "Wakefit", "Pooja Iyer", "******9243", "500037", "Hyderabad",
+                NdrReason.CUSTOMER_REFUSED, new BigDecimal("1499"), Language.EN,
                 ConversationStatus.RESOLVED, ShipmentStatus.RTO_CONFIRMED, "REFUSE_DELIVERY", "CALM", 0.22,
                 now.minus(10, ChronoUnit.HOURS), null,
                 "Yes, please cancel and return it to the seller.");
         outcomeRepository.save(new RescueOutcome(c6.getShipment(), c6, "RTO_CONFIRMED", false, 540, 12, 0));
         timelineService.record(c6.getShipment(), ShipmentEventType.RTO_CONFIRMED, "Customer confirmed refusal; RTO initiated.");
 
-        // 7. Opted out
-        Conversation c7 = createSeedCase("DLV100007", "NDR-9007", "VedaGlow", "Ananya Das", "******3390", "700016", "Kolkata",
-                NdrReason.PHONE_UNREACHABLE, new BigDecimal("699"), Language.EN,
+        // 7. Opted out (ta, CUSTOMER_NOT_REACHABLE)
+        Conversation c7 = createSeedCase("DLV100007", "NDR-9007", "Bombay Shaving Co", "Pooja Sharma", "******9125", "600096", "Chennai",
+                NdrReason.CUSTOMER_NOT_REACHABLE, new BigDecimal("949"), Language.TA,
                 ConversationStatus.OPTED_OUT, ShipmentStatus.OPTED_OUT, null, "FRUSTRATED", 0.50,
                 now.minus(4, ChronoUnit.HOURS), null,
                 "STOP");
@@ -165,12 +165,12 @@ public class SeedDataLoader implements CommandLineRunner {
         outcomeRepository.save(new RescueOutcome(c7.getShipment(), c7, "OPTED_OUT", false, 15, 0, 0));
         timelineService.record(c7.getShipment(), ShipmentEventType.OPT_OUT_ENFORCED, "STOP detected locally; synced to TMS.");
 
-        // 8. Order not recognized — fresh waiting thread for testing in simulator
-        createSeedCase("DLV100008", "NDR-9008", "HomeNest", "Karthik S", "******1182", "600028", "Chennai",
-                NdrReason.ORDER_NOT_RECOGNIZED, new BigDecimal("1599"), Language.EN,
-                ConversationStatus.WAITING_FOR_CUSTOMER, ShipmentStatus.NDR_OPEN, "ORDER_NOT_RECOGNIZED", "CONFUSED", 0.30,
-                now.minus(1, ChronoUnit.HOURS), "RTO_CONFIRM",
-                "Sometimes another family member may have placed an order. Could you please check with them?");
+        // 8. Fresh CUSTOMER_REFUSED thread (null preferred_language -> en)
+        createSeedCase("DLV100008", "NDR-9008", "The Souled Store", "Ganesh Sharma", "******1033", "400027", "Mumbai",
+                NdrReason.CUSTOMER_REFUSED, new BigDecimal("1649"), Language.fromCode(null),
+                ConversationStatus.WAITING_FOR_CUSTOMER, ShipmentStatus.NDR_OPEN, null, null, null,
+                now.minus(1, ChronoUnit.HOURS), null,
+                "Hi! Your shipment (DLV100008) was marked as refused at delivery. Could you confirm if you'd like to return it to the seller (RTO), reschedule delivery, or if you didn't place this order?");
     }
 
     private Conversation createSeedCase(String awb, String ndrId, String brand, String customer,

@@ -170,6 +170,15 @@ public class TmsDtos {
             String customerPhone,
             String customerPincode,
             String customerCity,
-            Instant attemptedAt
-    ) {}
+            Instant attemptedAt,
+            @JsonProperty("preferred_language") @JsonAlias("preferredLanguage") String preferredLanguage
+    ) {
+        public TmsWebhookPayload(
+                String eventType, String ndrId, String awb, String brand, String reasonCode,
+                String paymentMode, BigDecimal codAmount, String customerName, String customerPhone,
+                String customerPincode, String customerCity, Instant attemptedAt) {
+            this(eventType, ndrId, awb, brand, reasonCode, paymentMode, codAmount,
+                    customerName, customerPhone, customerPincode, customerCity, attemptedAt, null);
+        }
+    }
 }

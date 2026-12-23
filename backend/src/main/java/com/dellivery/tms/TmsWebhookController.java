@@ -22,7 +22,7 @@ public class TmsWebhookController {
                 payload.ndrId(), payload.awb(), payload.brand(), payload.reasonCode(),
                 payload.paymentMode(), payload.codAmount(), payload.customerName(),
                 payload.customerPhone(), payload.customerPincode(), payload.customerCity(),
-                payload.attemptedAt());
+                payload.attemptedAt(), payload.preferredLanguage());
         return ResponseEntity.ok(Map.of(
                 "accepted", true,
                 "ingested", created.isPresent(),

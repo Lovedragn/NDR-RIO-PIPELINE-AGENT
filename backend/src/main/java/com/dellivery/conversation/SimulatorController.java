@@ -79,21 +79,24 @@ public class SimulatorController {
     @PostMapping("/conversations/{id}/start")
     public ResponseEntity<ConversationController.ConversationDetailDto> start(
             @PathVariable Long id,
-            @RequestParam(defaultValue = "en") String language
+            @RequestParam(required = false) String language
     ) {
         return conversationRepository.findById(id).map(c -> {
-            var out = orchestrator.sendInitialOutreach(c, Language.fromCode(language));
+            Language override = (language != null && !language.isBlank())
+                    ? Language.fromCode(language)
+                    : null;
+            var out = orchestrator.sendInitialOutreach(c, override);
             Map<String, Object> meta = new LinkedHashMap<>();
             meta.put("processingMethod", "JAVA_RULE");
             meta.put("source", "JAVA_RULE");
-            meta.put("intent", "INITIAL_OFFER");
+            meta.put("intent", "REASON_OPENER_" + out.conversation().getShipment().getReasonCode().name());
             meta.put("sentiment", "CALM");
             meta.put("emotionSignals", List.of());
             meta.put("urgency", "LOW");
             meta.put("intentConfidence", 1.0);
             meta.put("escalationScore", 0.0);
             meta.put("requiresHumanHandover", false);
-            meta.put("routingReason", "Initial outreach template");
+            meta.put("routingReason", "Deterministic reason opener for " + out.conversation().getShipment().getReasonCode().name());
             meta.put("selectedAction", out.conversation().getLastAction());
             meta.put("interactiveButtons", out.interactiveButtons());
             return ResponseEntity.ok(conversationController.toDetail(out.conversation(), out.showAddressCard(), meta));

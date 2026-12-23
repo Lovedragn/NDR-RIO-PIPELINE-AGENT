@@ -37,7 +37,7 @@ class ConversationOrchestratorIntegrationTest {
 
     @Test
     void stopImmediatelyOptsOutAndBlocksFurtherReplies() {
-        Conversation c = newTestConv("TEST-STOP-1", NdrReason.CUSTOMER_UNAVAILABLE);
+        Conversation c = newTestConv("TEST-STOP-1", NdrReason.CUSTOMER_NOT_REACHABLE);
         orchestrator.sendInitialOutreach(c, Language.EN);
 
         var out = orchestrator.handleCustomerMessage(c, "Stop messaging me", Language.EN);
@@ -51,7 +51,7 @@ class ConversationOrchestratorIntegrationTest {
 
     @Test
     void oneTurnConfirmWhenCustomerAcceptsConcreteAgentOffer() {
-        Conversation c = newTestConv("TEST-RESCHED-1", NdrReason.CUSTOMER_UNAVAILABLE);
+        Conversation c = newTestConv("TEST-RESCHED-1", NdrReason.FUTURE_DELIVERY_REQUESTED);
         LocalDate offered = dateValidator.nextValidDate(LocalDate.now().plusDays(1));
         c.setPendingActionType("RESCHEDULE");
         c.setPendingDate(offered);
@@ -80,7 +80,7 @@ class ConversationOrchestratorIntegrationTest {
 
     @Test
     void angryMessageEscalatesAndPausesAi() {
-        Conversation c = newTestConv("TEST-ANGRY-1", NdrReason.CUSTOMER_UNAVAILABLE);
+        Conversation c = newTestConv("TEST-ANGRY-1", NdrReason.CUSTOMER_NOT_REACHABLE);
         var out = orchestrator.handleCustomerMessage(
                 c, "I have called you ten times! Why haven't you delivered?", Language.EN);
         assertEquals(ConversationStatus.ESCALATED, out.conversation().getStatus());
@@ -97,7 +97,7 @@ class ConversationOrchestratorIntegrationTest {
 
     @Test
     void prepaidTwoTurnFlowSwitchesPaymentMode() {
-        Conversation c = newTestConv("TEST-PREPAID-1", NdrReason.CASH_UNAVAILABLE);
+        Conversation c = newTestConv("TEST-PREPAID-1", NdrReason.COD_NOT_READY);
         var first = orchestrator.handleCustomerMessage(
                 c, "I don't have cash right now, can I pay online?", Language.EN);
         assertEquals(ConversationStatus.WAITING_FOR_CONFIRMATION, first.conversation().getStatus());

@@ -75,7 +75,7 @@ public class TmsService {
                 if (ingestNdr(item.ndrId(), item.awb(), item.brand(), item.reasonCode(),
                         item.paymentMode(), item.codAmount(), item.customerName(),
                         item.customerPhone(), item.customerPincode(), item.customerCity(),
-                        item.attemptedAt()).isPresent()) {
+                        item.attemptedAt(), item.preferredLanguage()).isPresent()) {
                     ingested++;
                     remaining--;
                     if (remaining <= 0) {
@@ -96,6 +96,15 @@ public class TmsService {
                                         String paymentMode, BigDecimal codAmount, String customerName,
                                         String customerPhone, String customerPincode, String customerCity,
                                         Instant attemptedAt) {
+        return ingestNdr(ndrId, awb, brand, reasonCode, paymentMode, codAmount, customerName,
+                customerPhone, customerPincode, customerCity, attemptedAt, null);
+    }
+
+    @Transactional
+    public Optional<Shipment> ingestNdr(String ndrId, String awb, String brand, String reasonCode,
+                                        String paymentMode, BigDecimal codAmount, String customerName,
+                                        String customerPhone, String customerPincode, String customerCity,
+                                        Instant attemptedAt, String preferredLanguage) {
         if (awb == null || awb.isBlank()) {
             return Optional.empty();
         }
@@ -107,6 +116,7 @@ public class TmsService {
         }
 
         NdrReason reason = parseReason(reasonCode);
+        Language language = Language.fromCode(preferredLanguage);
         PaymentMode mode = "PREPAID".equalsIgnoreCase(paymentMode) ? PaymentMode.PREPAID : PaymentMode.COD;
         Shipment shipment = new Shipment(
                 awb,
@@ -124,9 +134,9 @@ public class TmsService {
         shipment = shipmentRepository.save(shipment);
 
         String code = "CONV-" + awb;
-        conversationRepository.save(new Conversation(code, shipment, Language.EN));
+        conversationRepository.save(new Conversation(code, shipment, language));
         timelineService.record(shipment, ShipmentEventType.NDR_INGESTED,
-                "NDR ingested (reason: " + reason + ", brand: " + shipment.getBrand() + "). Lazy TMS enrichment deferred.");
+                "NDR ingested (reason: " + reason + ", lang: " + language.getCode() + ", brand: " + shipment.getBrand() + "). Lazy TMS enrichment deferred.");
         return Optional.of(shipment);
     }
 
@@ -296,14 +306,24 @@ public class TmsService {
     }
 
     private NdrReason parseReason(String raw) {
-        if (raw == null || raw.isBlank()) return NdrReason.CUSTOMER_UNAVAILABLE;
+        if (raw == null || raw.isBlank()) return NdrReason.CUSTOMER_NOT_REACHABLE;
         String upper = raw.trim().toUpperCase();
-        if (upper.contains("ADDR")) return NdrReason.ADDRESS_ISSUE;
-        if (upper.contains("COD_NOT_READY") || upper.contains("CASH") || upper.contains("MONEY") || upper.contains("PREPAID")) return NdrReason.CASH_UNAVAILABLE;
-        if (upper.contains("REFUS") || upper.contains("CANCEL") || upper.contains("REJECT")) return NdrReason.REFUSED_DELIVERY;
-        if (upper.contains("NOT_REC") || upper.contains("FAKE") || upper.contains("DID_NOT_ORDER")) return NdrReason.ORDER_NOT_RECOGNIZED;
-        if (upper.contains("FUTURE_DELIVERY") || upper.contains("RESCHED")) return NdrReason.REQUESTED_RESCHEDULE;
-        if (upper.contains("NOT_REACHABLE") || upper.contains("PHONE") || upper.contains("UNREACH")) return NdrReason.PHONE_UNREACHABLE;
-        return NdrReason.CUSTOMER_UNAVAILABLE;
+        return switch (upper) {
+            case "COD_NOT_READY" -> NdrReason.COD_NOT_READY;
+            case "FUTURE_DELIVERY_REQUESTED" -> NdrReason.FUTURE_DELIVERY_REQUESTED;
+            case "CUSTOMER_REFUSED" -> NdrReason.CUSTOMER_REFUSED;
+            case "ADDRESS_ISSUE" -> NdrReason.ADDRESS_ISSUE;
+            case "CUSTOMER_NOT_REACHABLE" -> NdrReason.CUSTOMER_NOT_REACHABLE;
+            default -> {
+                if (upper.contains("ADDR")) yield NdrReason.ADDRESS_ISSUE;
+                if (upper.contains("COD_NOT_READY") || upper.contains("CASH") || upper.contains("MONEY") || upper.contains("PREPAID"))
+                    yield NdrReason.COD_NOT_READY;
+                if (upper.contains("REFUS") || upper.contains("CANCEL") || upper.contains("REJECT") || upper.contains("NOT_REC"))
+                    yield NdrReason.CUSTOMER_REFUSED;
+                if (upper.contains("FUTURE_DELIVERY") || upper.contains("RESCHED"))
+                    yield NdrReason.FUTURE_DELIVERY_REQUESTED;
+                yield NdrReason.CUSTOMER_NOT_REACHABLE;
+            }
+        };
     }
 }

@@ -67,7 +67,7 @@ class TmsServiceTest {
                 "***0000",
                 pincode,
                 "Lucknow",
-                NdrReason.CUSTOMER_UNAVAILABLE,
+                NdrReason.CUSTOMER_NOT_REACHABLE,
                 PaymentMode.COD,
                 BigDecimal.valueOf(799),
                 Instant.now()
@@ -224,5 +224,32 @@ class TmsServiceTest {
 
         assertFalse(res.success());
         verify(idempotencyService, never()).complete(any(), any(), any());
+    }
+
+    @Test
+    void ingestNdrPreservesPreferredLanguageAndDefaultsNullToEnglish() {
+        when(shipmentRepository.findByAwb(any())).thenReturn(Optional.empty());
+        when(shipmentRepository.existsByNdrId(any())).thenReturn(false);
+        when(shipmentRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(piiProtectionService.maskPhoneForLog(any())).thenReturn("******0000");
+
+        tmsService.ingestNdr("NDR-TA", "DLV-TA", "Bombay Shaving Co", "CUSTOMER_NOT_REACHABLE",
+                "COD", BigDecimal.valueOf(949), "Pooja Sharma", "9676579125", "600096", "Chennai",
+                Instant.now(), "ta");
+        tmsService.ingestNdr("NDR-HI", "DLV-HI", "Snitch", "CUSTOMER_NOT_REACHABLE",
+                "COD", BigDecimal.valueOf(949), "Sneha Rao", "9666897381", "226069", "Lucknow",
+                Instant.now(), "hi");
+        tmsService.ingestNdr("NDR-NULL", "DLV-NULL", "boAt", "FUTURE_DELIVERY_REQUESTED",
+                "COD", BigDecimal.valueOf(1199), "Rahul Singh", "9619178743", "600018", "Chennai",
+                Instant.now(), null);
+
+        ArgumentCaptor<com.dellivery.conversation.Conversation> captor =
+                ArgumentCaptor.forClass(com.dellivery.conversation.Conversation.class);
+        verify(conversationRepository, times(3)).save(captor.capture());
+
+        var saved = captor.getAllValues();
+        assertEquals(com.dellivery.conversation.Language.TA, saved.get(0).getLanguage());
+        assertEquals(com.dellivery.conversation.Language.HI, saved.get(1).getLanguage());
+        assertEquals(com.dellivery.conversation.Language.EN, saved.get(2).getLanguage());
     }
 }

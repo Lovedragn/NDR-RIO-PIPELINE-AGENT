@@ -8,6 +8,7 @@ import com.dellivery.safety.EscalationService;
 import com.dellivery.safety.PiiProtectionService;
 import com.dellivery.safety.PiiScrubResult;
 import com.dellivery.safety.StopDetectionService;
+import com.dellivery.shipment.NdrReason;
 import com.dellivery.shipment.Shipment;
 import com.dellivery.shipment.ShipmentRepository;
 import com.dellivery.shipment.ShipmentStatus;
@@ -110,24 +111,46 @@ public class ConversationOrchestrator {
         Shipment shipment = tmsService.ensureEnriched(conversation.getShipment());
         LocalDate offeredDate = dateValidator.nextValidDate(LocalDate.now(IST).plusDays(1));
         String offeredSlot = "evening";
+        NdrReason reason = shipment.getReasonCode();
 
-        String reply = geminiConversationService.templateReply(
-                conversation.getLanguage(), "INITIAL_OFFER", shipment.getAwb(), offeredDate, offeredSlot);
+        String reply = geminiConversationService.reasonStarterReply(
+                conversation.getLanguage(), reason, shipment.getAwb(), offeredDate, offeredSlot);
 
-        conversation.setPendingActionType("RESCHEDULE");
-        conversation.setPendingDate(offeredDate);
-        conversation.setPendingSlot(offeredSlot);
-        conversation.setStatus(ConversationStatus.WAITING_FOR_CONFIRMATION);
-        conversation.setLastAction("INITIAL_OFFER_SENT");
+        boolean showAddressCard = false;
+        switch (reason) {
+            case ADDRESS_ISSUE -> {
+                showAddressCard = true;
+                conversation.setPendingActionType("ADDRESS_UPDATE");
+                conversation.setPendingDate(null);
+                conversation.setPendingSlot(null);
+                conversation.setStatus(ConversationStatus.COLLECTING_DETAILS);
+                conversation.setLastAction("REQUESTED_ADDRESS_CARD");
+            }
+            case CUSTOMER_REFUSED -> {
+                conversation.setPendingActionType(null);
+                conversation.setPendingDate(null);
+                conversation.setPendingSlot(null);
+                conversation.setStatus(ConversationStatus.WAITING_FOR_CUSTOMER);
+                conversation.setLastAction("REASON_OPENER_SENT");
+            }
+            default -> {
+                conversation.setPendingActionType("RESCHEDULE");
+                conversation.setPendingDate(offeredDate);
+                conversation.setPendingSlot(offeredSlot);
+                conversation.setStatus(ConversationStatus.WAITING_FOR_CONFIRMATION);
+                conversation.setLastAction("REASON_OPENER_SENT");
+            }
+        }
         conversation.setLastProcessingMethod(RoutingMethod.JAVA_RULE.name());
-        conversation.setLastRoutingReason("Initial outreach template");
+        conversation.setLastRoutingReason("Deterministic reason opener for " + reason.name());
         conversation.setLastOutboundAt(Instant.now());
         conversationRepository.save(conversation);
 
         Message msg = messageRepository.save(new Message(conversation, MessageSender.AI_AGENT, reply, false, ""));
         timelineService.record(shipment, ShipmentEventType.OUTBOUND_INITIAL,
-                "Initial NDR rescue message sent in " + conversation.getLanguage().getLabel() + " offering " + offeredDate + " (" + offeredSlot + ").");
-        return new OrchestrationOutcome(conversation, msg, false, null, buildInteractiveButtons(conversation));
+                "Initial NDR opener sent for " + reason + " in " + conversation.getLanguage().getLabel()
+                        + (showAddressCard ? " (Address Card requested)." : " (next slot " + offeredDate + " " + offeredSlot + ")."));
+        return new OrchestrationOutcome(conversation, msg, showAddressCard, null, buildInteractiveButtons(conversation));
     }
 
     @Transactional

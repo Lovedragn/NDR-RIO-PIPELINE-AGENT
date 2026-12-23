@@ -67,7 +67,7 @@ class PersistenceLayerIntegrationTest {
         shipment = shipmentRepository.save(new Shipment(
                 "AWB-PG-1001", "NDR-PG-1001", "TestBrand",
                 "Aarav", "+91******1234", "560038", "Bengaluru",
-                NdrReason.CUSTOMER_UNAVAILABLE, PaymentMode.COD,
+                NdrReason.CUSTOMER_NOT_REACHABLE, PaymentMode.COD,
                 BigDecimal.valueOf(1299), Instant.now()));
         conversation = conversationRepository.save(
                 new Conversation("CONV-AWB-PG-1001", shipment, Language.EN));
@@ -203,7 +203,7 @@ class PersistenceLayerIntegrationTest {
         shipment = shipmentRepository.save(new Shipment(
                 "AWB-PG-1001", "NDR-PG-1001", "TestBrand",
                 "Aarav", "+91******1234", "560038", "Bengaluru",
-                NdrReason.CUSTOMER_UNAVAILABLE, PaymentMode.COD,
+                NdrReason.CUSTOMER_NOT_REACHABLE, PaymentMode.COD,
                 BigDecimal.valueOf(1299), Instant.now()));
         conversation = conversationRepository.save(
                 new Conversation("CONV-AWB-PG-1001", shipment, Language.EN));
@@ -211,7 +211,7 @@ class PersistenceLayerIntegrationTest {
         Shipment s2 = shipmentRepository.save(new Shipment(
                 "AWB-PG-1002", "NDR-PG-1002", "TestBrand",
                 "Priya", "+91******5678", "560001", "Bengaluru",
-                NdrReason.CASH_UNAVAILABLE, PaymentMode.COD,
+                NdrReason.COD_NOT_READY, PaymentMode.COD,
                 BigDecimal.valueOf(900), Instant.now()));
         s2.setShipmentStatus(ShipmentStatus.RTO_CONFIRMED);
         shipmentRepository.save(s2);

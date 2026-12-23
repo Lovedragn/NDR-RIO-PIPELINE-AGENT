@@ -55,5 +55,10 @@ class TmsServicePaginationTest {
         verify(client).fetchNdrEvents(1, 50);
         verify(client).fetchNdrEvents(2, 50);
         verify(client, never()).fetchNdrEvents(eq(3), anyInt());
+
+        var convCaptor = org.mockito.ArgumentCaptor.forClass(com.dellivery.conversation.Conversation.class);
+        verify(convRepo, times(2)).save(convCaptor.capture());
+        assertEquals(com.dellivery.conversation.Language.EN, convCaptor.getAllValues().get(0).getLanguage());
+        assertEquals(com.dellivery.conversation.Language.HI, convCaptor.getAllValues().get(1).getLanguage());
     }
 }

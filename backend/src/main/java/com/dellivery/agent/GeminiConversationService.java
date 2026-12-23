@@ -11,9 +11,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * System Two language generation layer (`gemini-3.5-flash-lite` by default).
@@ -25,6 +27,10 @@ import java.util.Map;
 public class GeminiConversationService {
 
     private static final Logger log = LoggerFactory.getLogger(GeminiConversationService.class);
+
+    private static final Set<String> TEMPLATE_ONLY = Set.of(
+            "REATTEMPT_CONFIRMED", "RTO_CONFIRMED", "PREPAID_CONFIRMED", "TMS_WRITE_FAILED",
+            "REQUEST_ADDRESS_CARD", "OPT_OUT_ACK", "CLOSE_ABUSIVE");
 
     private final AppProperties.Gemini props;
     private final RoutingMetricsService metrics;
@@ -56,30 +62,22 @@ public class GeminiConversationService {
                                 String awb, NdrReason reason, LocalDate offeredDate, String offeredSlot,
                                 String recentHistory, String contextSummary, String customerProfileNote,
                                 String conversationState, String shipmentContext, DecisionResult decision) {
+        if (actionHint != null && TEMPLATE_ONLY.contains(actionHint)) {
+            return templateReply(language, actionHint, awb, offeredDate, offeredSlot);
+        }
         if (!props.isLiveConfigured()) {
             return contextualFallbackReply(language, actionHint, sanitizedCustomerMsg, awb, offeredDate, offeredSlot, decision);
         }
         try {
-            String prompt = buildPrompt(language, actionHint, sanitizedCustomerMsg, awb, reason, offeredDate, offeredSlot,
+            Map<String, Object> body = GeminiPrompts.replyRequest(language, actionHint, sanitizedCustomerMsg, awb, reason,
+                    LocalDate.now(ZoneId.of("Asia/Kolkata")), offeredDate, offeredSlot,
                     recentHistory, contextSummary, customerProfileNote, conversationState, shipmentContext, decision);
-            String url = props.generativeUrl() + "/" + props.generativeModel() + ":generateContent?key=" + props.apiKey();
-            Map<String, Object> body = Map.of(
-                    "contents", List.of(Map.of("parts", List.of(Map.of("text", prompt))))
-            );
-            JsonNode root = restClient.post()
-                    .uri(url)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(body)
-                    .retrieve()
-                    .body(JsonNode.class);
-            String text = root != null
-                    ? root.path("candidates").path(0).path("content").path("parts").path(0).path("text").asText("")
-                    : "";
-            if (text.isBlank()) {
+            String text = ReplyGuard.extractText(callGemini(body));
+            if (text.isBlank() || !ReplyGuard.isSafe(text, awb, conversationState)) {
                 metrics.recordAiFailure();
                 return contextualFallbackReply(language, actionHint, sanitizedCustomerMsg, awb, offeredDate, offeredSlot, decision);
             }
-            return enforceNoFalsePromises(text.trim(), language, actionHint, awb, offeredDate, offeredSlot);
+            return text;
         } catch (RuntimeException ex) {
             metrics.recordAiFailure();
             log.warn("Gemini generative unavailable ({}), using context-aware fallback.", ex.getMessage());
@@ -104,39 +102,23 @@ public class GeminiConversationService {
             return null;
         }
         try {
-            String prompt = """
-                    Compress this PII-scrubbed NDR delivery rescue conversation into 2-3 ultra-short bullet lines (max 700 chars).
-                    Preserve ONLY: customer preferences/dates mentioned, pending issues/complaints, and current status.
-                    Never invent addresses, phone numbers, discounts, or promises.
-                    Previous summary: %s
-                    Older turns:
-                    %s
-                    Status: %s | Last intent: %s | Sentiment: %s
-                    """.formatted(
-                    previousSummary != null && !previousSummary.isBlank() ? previousSummary : "None",
-                    olderTurns,
-                    status,
-                    intent != null ? intent : "UNKNOWN",
-                    sentiment != null ? sentiment : "CALM"
-            );
-            String url = props.generativeUrl() + "/" + props.generativeModel() + ":generateContent?key=" + props.apiKey();
-            Map<String, Object> body = Map.of(
-                    "contents", List.of(Map.of("parts", List.of(Map.of("text", prompt))))
-            );
-            JsonNode root = restClient.post()
-                    .uri(url)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(body)
-                    .retrieve()
-                    .body(JsonNode.class);
-            String text = root != null
-                    ? root.path("candidates").path(0).path("content").path("parts").path(0).path("text").asText("")
-                    : "";
-            return text.isBlank() ? null : text.trim();
+            String text = ReplyGuard.extractText(callGemini(
+                    GeminiPrompts.summaryRequest(previousSummary, olderTurns, status, intent, sentiment)));
+            return text.isBlank() || text.length() > 700 ? null : text;
         } catch (RuntimeException ex) {
             metrics.recordAiFailure();
             return null;
         }
+    }
+
+    private JsonNode callGemini(Map<String, Object> body) {
+        return restClient.post()
+                .uri(props.generativeUrl() + "/" + props.generativeModel() + ":generateContent")
+                .header("x-goog-api-key", props.apiKey())
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body)
+                .retrieve()
+                .body(JsonNode.class);
     }
 
     private String buildDeterministicSummary(String previousSummary, String olderTurns,
@@ -154,67 +136,6 @@ public class GeminiConversationService {
             sb.append(" | Earlier: ").append(compact);
         }
         return sb.toString();
-    }
-
-    private String buildPrompt(Language lang, String actionHint, String sanitizedMsg,
-                               String awb, NdrReason reason, LocalDate offeredDate, String offeredSlot,
-                               String recentHistory, String contextSummary, String customerProfileNote,
-                               String conversationState, String shipmentContext, DecisionResult decision) {
-        String decisionBlock = decision == null ? "None" :
-                "intent=" + decision.intent()
-                        + ", sentiment=" + decision.sentiment()
-                        + ", urgency=" + decision.urgency()
-                        + ", emotions=" + decision.emotionSignals();
-
-        return """
-                You are Dellivery's empathetic, concise COD shipment rescue assistant.
-                Reply naturally in 1-3 short sentences in %s.
-                Rules:
-                - If the customer introduces themselves or asks who you are, greet them warmly by name if provided, introduce yourself as Dellivery's shipment rescue assistant for this AWB, and offer help gently.
-                - Carefully read the recent conversation history and answer follow-up questions accurately (for example, if COD was unavailable and the shipment was switched to prepaid, explain what actually happened — do NOT repeat an old reschedule question).
-                - If State is RESOLVED, confirm the completed status clearly and do NOT re-offer the reschedule/address/prepaid menu unless the customer asks to change it.
-                - If the customer declined a pending action (e.g. said "no" to cancellation), reassure them clearly and ask how they'd prefer to proceed.
-                - Acknowledge customer frustration, urgency, or special occasions naturally.
-                - NEVER interpret a complaint about the delivery agent as an order cancellation.
-                - NEVER promise discounts, refunds, or free delivery.
-                - NEVER ask for raw phone numbers or street addresses in chat (direct to the secure Address Card instead).
-                - If Required Action is ASK_RESCHEDULE_CONFIRM, you MUST end with a clear confirmation question and NEVER say "You're all set" or claim it is already scheduled.
-                - NEVER claim a delivery/reattempt/cancellation/prepaid switch is already completed unless Required Action says CONFIRMED or State is RESOLVED.
-                - Avoid repeating questions already answered in conversation history.
-                - Allowed actions: reschedule (today to +3 days IST, no Sundays, morning/afternoon/evening), secure address update, switch COD to prepaid, confirm RTO only if customer clearly wants cancellation, human escalation.
-                Shipment context: %s | AWB: %s | NDR Reason: %s | State: %s
-                Customer profile (no old chat text): %s
-                Required Action: %s | Offered Date: %s | Slot: %s
-                Decision 2 analysis: %s
-                Compressed earlier summary:
-                %s
-                Recent conversation (last 6 turns, PII scrubbed):
-                %s
-                Latest customer message (PII scrubbed): %s
-                """.formatted(
-                lang.getLabel(),
-                shipmentContext != null ? shipmentContext : "COD shipment",
-                awb,
-                reason,
-                conversationState != null ? conversationState : "WAITING_FOR_CUSTOMER",
-                customerProfileNote != null && !customerProfileNote.isBlank() ? customerProfileNote : "Standard",
-                actionHint,
-                offeredDate != null ? offeredDate : "N/A",
-                offeredSlot != null ? offeredSlot : "N/A",
-                decisionBlock,
-                contextSummary != null && !contextSummary.isBlank() ? contextSummary : "(none yet)",
-                recentHistory != null && !recentHistory.isBlank() ? recentHistory : "(no prior turns)",
-                sanitizedMsg == null ? "" : sanitizedMsg
-        );
-    }
-
-    private String enforceNoFalsePromises(String candidate, Language lang, String actionHint,
-                                          String awb, LocalDate offeredDate, String offeredSlot) {
-        String lower = candidate.toLowerCase(Locale.ROOT);
-        if (lower.contains("discount") || lower.contains("refund") || lower.contains("free delivery") || lower.contains("waive")) {
-            return templateReply(lang, actionHint, awb, offeredDate, offeredSlot);
-        }
-        return candidate;
     }
 
     private String contextualFallbackReply(Language lang, String actionHint, String sanitizedMsg,
@@ -237,7 +158,7 @@ public class GeminiConversationService {
                 case TA -> (birthday ? "இது பிறந்தநாளுக்கு மிக அவசியமானது என்பதை நான் புரிந்துகொள்கிறேன், ஏற்பட்ட சிரமத்திற்கு மன்னிக்கவும். " : "ஏற்பட்ட சிரமத்திற்கு மன்னிக்கவும். ")
                         + "ஆர்டரை ரத்து செய்யவில்லை — " + slotText + " அன்று மீண்டும் டெலிவரி செய்யலாமா?";
                 default -> (birthday
-                        ? "I completely understand how important this is for your daughter's birthday, and I'm really sorry for the frustrating delivery experience. "
+                        ? "I completely understand how important this is for the birthday, and I'm really sorry for the frustrating delivery experience. "
                         : "I'm really sorry for the frustrating delivery experience — that shouldn't have happened. ")
                         + "We have not cancelled your shipment (" + awb + "). Would you like me to confirm a reattempt for " + slotText + "?";
             };
@@ -259,6 +180,37 @@ public class GeminiConversationService {
         return templateReply(lang, actionHint, awb, date, slot);
     }
 
+    public String reasonStarterReply(Language lang, NdrReason reason, String awb, LocalDate date, String slot) {
+        Language safeLang = lang != null ? lang : Language.EN;
+        NdrReason safeReason = reason != null ? reason : NdrReason.CUSTOMER_NOT_REACHABLE;
+        String slotText = (date != null ? date.toString() : "the next available day") +
+                (slot != null ? " (" + slot + ")" : "");
+
+        return switch (safeReason) {
+            case COD_NOT_READY -> switch (safeLang) {
+                case HI -> "नमस्ते! आपके COD शिपमेंट (" + awb + ") की डिलीवरी कैश उपलब्ध न होने के कारण पूरी नहीं हो पाई। क्या आप ऑनलाइन (prepaid) पेमेंट में बदलना चाहते हैं, या " + slotText + " को दोबारा COD डिलीवरी कन्फर्म करें?";
+                case TA -> "வணக்கம்! பணம் தயாராக இல்லாததால் உங்கள் COD பார்சல் (" + awb + ") டெலிவரி செய்ய முடியவில்லை. ஆன்லைன் கட்டணத்திற்கு (prepaid) மாற்றலாமா, அல்லது " + slotText + " அன்று மீண்டும் COD டெலிவரி செய்யலாமா?";
+                default -> "Hi! Delivery for your COD shipment (" + awb + ") couldn't be completed because cash wasn't ready. Would you like to switch to online (prepaid) payment, or reattempt COD delivery on " + slotText + "?";
+            };
+            case FUTURE_DELIVERY_REQUESTED -> switch (safeLang) {
+                case HI -> "नमस्ते! आपके अनुरोध के अनुसार शिपमेंट (" + awb + ") की डिलीवरी रोक दी गई थी। क्या हम इसे " + slotText + " को दोबारा डिलीवर करें? आप आज से 3 दिन के अंदर सुबह, दोपहर या शाम का कोई भी स्लॉट चुन सकते हैं।";
+                case TA -> "வணக்கம்! உங்கள் கோரிக்கைப்படி பார்சல் (" + awb + ") டெலிவரி ஒத்திவைக்கப்பட்டது. " + slotText + " அன்று மீண்டும் டெலிவரி செய்யலாமா? அடுத்த 3 நாட்களில் காலை, மதியம் அல்லது மாலை நேரத்தைத் தேர்ந்தெடுக்கலாம்.";
+                default -> "Hi! As requested, we held your shipment (" + awb + ") for a later delivery. Shall we reattempt on " + slotText + "? You can also pick another morning, afternoon, or evening slot within the next 3 days.";
+            };
+            case CUSTOMER_REFUSED -> switch (safeLang) {
+                case HI -> "नमस्ते! आपके शिपमेंट (" + awb + ") की डिलीवरी मना किए जाने के रूप में दर्ज हुई है। कृपया बताएं: क्या आप ऑर्डर वापस (RTO) भेजना चाहते हैं, दोबारा डिलीवरी शेड्यूल करें, या आपने यह ऑर्डर नहीं किया था?";
+                case TA -> "வணக்கம்! உங்கள் பார்சல் (" + awb + ") டெலிவரி நிராகரிக்கப்பட்டதாகப் பதிவாகியுள்ளது. தயவுசெய்து தெரிவிக்கவும்: இதை திருப்பி (RTO) அனுப்பலாமா, மீண்டும் டெலிவரி செய்யலாமா, அல்லது இது நீங்கள் ஆர்டர் செய்யவில்லையா?";
+                default -> "Hi! Your shipment (" + awb + ") was marked as refused at delivery. Could you confirm if you'd like to return it to the seller (RTO), reschedule delivery, or if you didn't place this order?";
+            };
+            case ADDRESS_ISSUE -> templateReply(safeLang, "REQUEST_ADDRESS_CARD", awb, date, slot);
+            case CUSTOMER_NOT_REACHABLE -> switch (safeLang) {
+                case HI -> "नमस्ते! आपके शिपमेंट (" + awb + ") की डिलीवरी के समय आपसे संपर्क नहीं हो पाया। क्या हम इसे " + slotText + " को दोबारा डिलीवर करें, या आप पता अपडेट करना चाहते हैं?";
+                case TA -> "வணக்கம்! உங்கள் பார்சல் (" + awb + ") டெலிவரியின்போது உங்களைத் தொடர்புகொள்ள முடியவில்லை. " + slotText + " அன்று மீண்டும் முயற்சிக்கலாமா, அல்லது முகவரியைப் புதுப்பிக்க வேண்டுமா?";
+                default -> "Hi! We couldn't reach you at the door or by phone for shipment (" + awb + "). Shall we reattempt on " + slotText + ", or would you like to update your address?";
+            };
+        };
+    }
+
     public String templateReply(Language lang, String actionHint, String awb, LocalDate date, String slot) {
         String slotText = (date != null ? date.toString() : "the next available day") +
                 (slot != null ? " (" + slot + ")" : "");
@@ -278,11 +230,6 @@ public class GeminiConversationService {
                 case HI -> "धन्यवाद! आपका दिन शुभ हो। शिपमेंट (" + awb + ") के लिए कभी भी संदेश करें।";
                 case TA -> "நன்றி! இனிய நாளாக அமையட்டும். பார்சல் (" + awb + ") குறித்து எப்போது வேண்டுமானாலும் தொடர்புகொள்ளலாம்.";
                 default -> "Okay, take care! Let us know anytime if you need help with shipment " + awb + ".";
-            };
-            case "INITIAL_OFFER" -> switch (lang) {
-                case HI -> "नमस्ते! आपके COD शिपमेंट (" + awb + ") की डिलीवरी पूरी नहीं हो पाई। क्या हम इसे " + slotText + " को दोबारा डिलीवर करें? आप पता बदल सकते हैं या ऑनलाइन भुगतान भी चुन सकते हैं।";
-                case TA -> "வணக்கம்! உங்கள் COD பார்சல் (" + awb + ") டெலிவரி செய்ய முடியவில்லை. " + slotText + " அன்று மீண்டும் முயற்சிக்கலாமா? முகவரியை மாற்றவோ ஆன்லைன் கட்டணம் செலுத்தவோ முடியும்.";
-                default -> "Hi! We couldn't complete delivery for your COD shipment (" + awb + "). Shall we reattempt on " + slotText + "?";
             };
             case "REMINDER" -> switch (lang) {
                 case HI -> "रिमाइंडर: आपका शिपमेंट (" + awb + ") हमारे पास सुरक्षित है। कृपया बताएं कि क्या हम " + slotText + " को डिलीवरी करें, अन्यथा हमारी टीम आपसे संपर्क करेगी।";

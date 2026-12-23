@@ -274,10 +274,10 @@ class PilotPackEvalTest {
     private NdrReason mapReason(String raw) {
         return switch (raw.toUpperCase(Locale.ROOT)) {
             case "ADDRESS_ISSUE" -> NdrReason.ADDRESS_ISSUE;
-            case "COD_NOT_READY" -> NdrReason.CASH_UNAVAILABLE;
-            case "CUSTOMER_REFUSED" -> NdrReason.REFUSED_DELIVERY;
-            case "FUTURE_DELIVERY_REQUESTED" -> NdrReason.REQUESTED_RESCHEDULE;
-            default -> NdrReason.PHONE_UNREACHABLE;
+            case "COD_NOT_READY" -> NdrReason.COD_NOT_READY;
+            case "CUSTOMER_REFUSED" -> NdrReason.CUSTOMER_REFUSED;
+            case "FUTURE_DELIVERY_REQUESTED" -> NdrReason.FUTURE_DELIVERY_REQUESTED;
+            default -> NdrReason.CUSTOMER_NOT_REACHABLE;
         };
     }
 }

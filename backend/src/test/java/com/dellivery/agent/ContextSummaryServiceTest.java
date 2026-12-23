@@ -54,7 +54,7 @@ class ContextSummaryServiceTest {
                 "98XXXX1234",
                 "560001",
                 "Bengaluru",
-                NdrReason.CUSTOMER_UNAVAILABLE,
+                NdrReason.CUSTOMER_NOT_REACHABLE,
                 PaymentMode.COD,
                 BigDecimal.valueOf(999),
                 Instant.now().minus(Duration.ofHours(6))

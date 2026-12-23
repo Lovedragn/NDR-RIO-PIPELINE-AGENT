@@ -62,7 +62,7 @@ class RescueActionServiceTest {
     private Conversation codConversation(String pincode) {
         Shipment shipment = new Shipment(
                 "DLV500", "NDR-500", "BrandA", "Test Customer", "***0000",
-                pincode, "Lucknow", NdrReason.CUSTOMER_UNAVAILABLE, PaymentMode.COD,
+                pincode, "Lucknow", NdrReason.CUSTOMER_NOT_REACHABLE, PaymentMode.COD,
                 BigDecimal.valueOf(999), Instant.now());
         return new Conversation("CONV-DLV500", shipment, Language.EN);
     }
