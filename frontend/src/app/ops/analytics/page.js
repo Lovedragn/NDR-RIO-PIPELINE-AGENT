@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import OpsShell from "@/components/OpsShell";
+import { BrandRescueChart, DistributionBarChart } from "@/components/Charts";
 import { ErrorBanner, SkeletonBlock } from "@/components/ui";
 import { apiFetch, langLabel, prettyEnum } from "@/lib/api";
 
@@ -26,6 +27,22 @@ export default function AnalyticsPage() {
     load();
   }, []);
 
+  const reasonChartData = data
+    ? Object.entries(data.reasonDistribution || {}).map(([k, v]) => ({
+        name: prettyEnum(k),
+        count: v,
+        pct: data.totalNdr ? Math.round((v / data.totalNdr) * 100) : 0,
+      }))
+    : [];
+
+  const languageChartData = data
+    ? Object.entries(data.languageDistribution || {}).map(([k, v]) => ({
+        name: langLabel(k),
+        count: v,
+        pct: data.totalNdr ? Math.round((v / data.totalNdr) * 100) : 0,
+      }))
+    : [];
+
   return (
     <OpsShell
       title="Analytics & unit economics"
@@ -47,9 +64,9 @@ export default function AnalyticsPage() {
             <>
               <section
                 aria-label="Unit economics summary"
-                className="grid grid-cols-1 divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white sm:grid-cols-2 sm:divide-x lg:grid-cols-4 lg:divide-y-0"
+                className="grid grid-cols-1 divide-y divide-zinc-200 overflow-hidden rounded-md border border-zinc-200 bg-white sm:grid-cols-2 sm:divide-x lg:grid-cols-4 lg:divide-y-0"
               >
-                <Stat title="Rescue rate" value={`${data.rescueRatePercent}%`} />
+                <Stat title="Rescue rate" value={`${data.rescueRatePercent}%`} tone="text-blue-700" />
                 <Stat
                   title="Median resolution"
                   value={`${data.medianResolutionSeconds}s`}
@@ -61,38 +78,57 @@ export default function AnalyticsPage() {
                 <Stat
                   title="Total RTO savings"
                   value={`₹${Number(data.estimatedRtoSavingsInr).toLocaleString("en-IN")}`}
-                  accent
+                  tone="text-emerald-700"
                 />
               </section>
 
               <div className="grid gap-6 lg:grid-cols-2">
-                <BarPanel
-                  title="NDR reason distribution"
-                  entries={Object.entries(data.reasonDistribution || {}).map(
-                    ([k, v]) => [prettyEnum(k), v]
-                  )}
-                  total={data.totalNdr}
-                  barClass="bg-blue-600"
-                />
-                <BarPanel
-                  title="Language distribution"
-                  entries={Object.entries(data.languageDistribution || {}).map(
-                    ([k, v]) => [langLabel(k), v]
-                  )}
-                  total={data.totalNdr}
-                  barClass="bg-emerald-600"
-                />
+                <section className="rounded-md border border-zinc-200 bg-white p-5">
+                  <h2 className="text-sm font-semibold text-zinc-950">
+                    NDR reason distribution
+                  </h2>
+                  <p className="mt-0.5 text-xs text-zinc-500">
+                    Count of failed COD shipments by failure category
+                  </p>
+                  <div className="mt-4">
+                    <DistributionBarChart data={reasonChartData} barColor="#2563eb" />
+                  </div>
+                </section>
+
+                <section className="rounded-md border border-zinc-200 bg-white p-5">
+                  <h2 className="text-sm font-semibold text-zinc-950">
+                    Language distribution
+                  </h2>
+                  <p className="mt-0.5 text-xs text-zinc-500">
+                    Preferred script across active and resolved threads
+                  </p>
+                  <div className="mt-4">
+                    <DistributionBarChart data={languageChartData} barColor="#059669" />
+                  </div>
+                </section>
               </div>
 
-              <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-                <div className="border-b border-slate-200 px-5 py-3.5">
-                  <h2 className="text-sm font-semibold text-slate-900">
+              <section className="rounded-md border border-zinc-200 bg-white p-5">
+                <h2 className="text-sm font-semibold text-zinc-950">
+                  Brand NDR vs rescue volume
+                </h2>
+                <p className="mt-0.5 text-xs text-zinc-500">
+                  Side-by-side comparison of total NDR, rescued shipments, and confirmed RTO
+                </p>
+                <div className="mt-4">
+                  <BrandRescueChart rows={data.brandBreakdown || []} />
+                </div>
+              </section>
+
+              <section className="overflow-hidden rounded-md border border-zinc-200 bg-white">
+                <div className="border-b border-zinc-200 px-5 py-3.5">
+                  <h2 className="text-sm font-semibold text-zinc-950">
                     Brand-level performance
                   </h2>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[600px] text-left text-[13px]">
-                    <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                    <thead className="border-b border-zinc-200 bg-white text-[11px] font-medium uppercase tracking-wider text-zinc-500">
                       <tr>
                         <th className="px-5 py-3">Brand</th>
                         <th className="px-5 py-3 text-right">Total NDR</th>
@@ -101,13 +137,13 @@ export default function AnalyticsPage() {
                         <th className="px-5 py-3">Rescue rate</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody className="divide-y divide-zinc-200">
                       {(data.brandBreakdown || []).map((row) => (
-                        <tr key={row.brand} className="hover:bg-slate-50">
-                          <td className="px-5 py-3 font-semibold text-slate-900">
+                        <tr key={row.brand} className="hover:bg-zinc-50">
+                          <td className="px-5 py-3 font-medium text-zinc-950">
                             {row.brand}
                           </td>
-                          <td className="tabular-nums px-5 py-3 text-right text-slate-700">
+                          <td className="tabular-nums px-5 py-3 text-right text-zinc-700">
                             {row.totalNdr}
                           </td>
                           <td className="tabular-nums px-5 py-3 text-right font-medium text-emerald-700">
@@ -118,13 +154,13 @@ export default function AnalyticsPage() {
                           </td>
                           <td className="px-5 py-3">
                             <div className="flex items-center gap-3">
-                              <div className="h-1.5 w-32 overflow-hidden rounded-full bg-slate-100">
+                              <div className="h-1.5 w-32 overflow-hidden bg-zinc-100">
                                 <div
-                                  className="h-full rounded-full bg-emerald-600"
+                                  className="h-full bg-emerald-600"
                                   style={{ width: `${row.rescueRate}%` }}
                                 />
                               </div>
-                              <span className="tabular-nums text-xs font-medium text-slate-700">
+                              <span className="tabular-nums text-xs font-medium text-zinc-700">
                                 {row.rescueRate}%
                               </span>
                             </div>
@@ -143,46 +179,13 @@ export default function AnalyticsPage() {
   );
 }
 
-function Stat({ title, value, accent }) {
+function Stat({ title, value, tone = "text-zinc-950" }) {
   return (
     <div className="p-5">
-      <p className="text-xs font-medium text-slate-600">{title}</p>
-      <p
-        className={`tabular-nums mt-1.5 text-2xl font-semibold tracking-tight ${
-          accent ? "text-emerald-700" : "text-slate-950"
-        }`}
-      >
+      <p className="text-xs font-medium text-zinc-500">{title}</p>
+      <p className={`tabular-nums mt-1.5 text-2xl font-semibold tracking-tight ${tone}`}>
         {value}
       </p>
     </div>
-  );
-}
-
-function BarPanel({ title, entries, total, barClass }) {
-  return (
-    <section className="rounded-xl border border-slate-200 bg-white p-5">
-      <h2 className="text-sm font-semibold text-slate-900">{title}</h2>
-      <div className="mt-4 space-y-3.5">
-        {entries.map(([label, count]) => {
-          const pct = total ? Math.round((count / total) * 100) : 0;
-          return (
-            <div key={label}>
-              <div className="flex items-baseline justify-between text-xs">
-                <span className="font-medium text-slate-800">{label}</span>
-                <span className="tabular-nums text-slate-500">
-                  {count} ({pct}%)
-                </span>
-              </div>
-              <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
-                <div
-                  className={`h-full rounded-full transition-all duration-200 ${barClass}`}
-                  style={{ width: `${pct}%` }}
-                />
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </section>
   );
 }

@@ -22,7 +22,7 @@ export const metadata = {
 export default function RootLayout({ children }) {
   return (
     <html lang="en" className={`${inter.variable} ${jetbrainsMono.variable}`}>
-      <body className="min-h-screen bg-[#F8FAFC] text-slate-900 antialiased">
+      <body className="min-h-screen bg-white text-zinc-950 antialiased">
         {children}
       </body>
     </html>

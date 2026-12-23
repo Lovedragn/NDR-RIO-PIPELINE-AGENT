@@ -144,8 +144,9 @@ public class TmsClient {
     }
 
     public TmsWriteResult postRto(String awb, String reason, String idempotencyKey) {
+        String safeReason = (reason != null && !reason.isBlank()) ? reason : "CUSTOMER_REFUSED";
         return executeWrite("/v1/shipments/" + awb + "/rto",
-                Map.of("reason", reason), idempotencyKey,
+                Map.of("reason", safeReason), idempotencyKey,
                 "RTO confirmed for AWB " + awb);
     }
 
@@ -172,6 +173,12 @@ public class TmsClient {
                         .retrieve()
                         .toBodilessEntity();
                 return new TmsWriteResult(true, false, idempotencyKey, successSummary, "LIVE");
+            } catch (HttpClientErrorException.Conflict e) {
+                log.warn("TMS returned 409 Conflict for POST {} key={}: {}", path, idempotencyKey, e.getResponseBodyAsString());
+                return new TmsWriteResult(false, false, idempotencyKey, e.getResponseBodyAsString(), "CONFLICT_409");
+            } catch (HttpClientErrorException.UnprocessableEntity e) {
+                log.warn("TMS returned 422 Unprocessable for POST {} key={}: {}", path, idempotencyKey, e.getResponseBodyAsString());
+                return new TmsWriteResult(false, false, idempotencyKey, e.getResponseBodyAsString(), "REJECTED_422");
             } catch (HttpClientErrorException e) {
                 handle429(e);
                 throw e;

@@ -8,16 +8,21 @@ export function Button({
   ...props
 }) {
   const base =
-    "inline-flex items-center justify-center gap-1.5 rounded-lg font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 whitespace-nowrap";
+    "inline-flex items-center justify-center gap-1.5 rounded-md border font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-900 focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-45 whitespace-nowrap";
 
   const variants = {
-    primary: "bg-blue-600 text-white hover:bg-blue-700",
+    primary:
+      "border-blue-600 bg-blue-600 text-white hover:bg-blue-700 hover:border-blue-700",
     secondary:
-      "border border-slate-300 bg-white text-slate-800 hover:bg-slate-50",
-    danger: "bg-rose-600 text-white hover:bg-rose-700",
-    success: "bg-emerald-600 text-white hover:bg-emerald-700",
-    ghost: "text-slate-700 hover:bg-slate-100",
-    accent: "bg-orange-600 text-white hover:bg-orange-700",
+      "border-zinc-200 bg-white text-zinc-900 hover:border-zinc-400 hover:bg-zinc-50",
+    danger:
+      "border-rose-600 bg-rose-600 text-white hover:bg-rose-700 hover:border-rose-700",
+    success:
+      "border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700 hover:border-emerald-700",
+    ghost:
+      "border-transparent bg-transparent text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950",
+    accent:
+      "border-amber-600 bg-amber-600 text-white hover:bg-amber-700 hover:border-amber-700",
   };
 
   const sizes = {
@@ -40,7 +45,7 @@ export function Button({
 export function StatusPill({ children, className = "" }) {
   return (
     <span
-      className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset ${className}`}
+      className={`inline-flex shrink-0 items-center whitespace-nowrap rounded border px-2 py-0.5 text-[11px] font-medium leading-4 ${className}`}
     >
       {children}
     </span>
@@ -52,7 +57,7 @@ export function ErrorBanner({ message, onRetry }) {
   return (
     <div
       role="alert"
-      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-rose-300 bg-white px-4 py-3 text-sm text-rose-800"
     >
       <div className="flex items-center gap-2">
         <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" aria-hidden="true" />
@@ -69,13 +74,13 @@ export function ErrorBanner({ message, onRetry }) {
 
 export function EmptyState({ title, description, action }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
-      <div className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-500">
-        <Inbox className="h-5 w-5" aria-hidden="true" />
+    <div className="flex flex-col items-center justify-center rounded-md border border-dashed border-zinc-300 bg-white px-6 py-12 text-center">
+      <div className="flex h-9 w-9 items-center justify-center rounded-md border border-zinc-200 bg-white text-zinc-500">
+        <Inbox className="h-4 w-4" aria-hidden="true" />
       </div>
-      <h3 className="mt-3 text-sm font-semibold text-slate-900">{title}</h3>
+      <h3 className="mt-3 text-sm font-medium text-zinc-950">{title}</h3>
       {description && (
-        <p className="mt-1 max-w-sm text-xs text-slate-600">{description}</p>
+        <p className="mt-1 max-w-sm text-xs text-zinc-600">{description}</p>
       )}
       {action && <div className="mt-4">{action}</div>}
     </div>
@@ -89,7 +94,7 @@ export function SkeletonRows({ rows = 5, cols = 6 }) {
         <tr key={rIdx} className="animate-pulse">
           {Array.from({ length: cols }).map((__, cIdx) => (
             <td key={cIdx} className="px-4 py-3.5">
-              <div className="h-3.5 rounded bg-slate-200/70" />
+              <div className="h-3 rounded bg-zinc-100" />
             </td>
           ))}
         </tr>
@@ -101,7 +106,7 @@ export function SkeletonRows({ rows = 5, cols = 6 }) {
 export function SkeletonBlock({ className = "h-24 w-full" }) {
   return (
     <div
-      className={`animate-pulse rounded-xl border border-slate-200 bg-slate-100/80 ${className}`}
+      className={`animate-pulse rounded-md border border-zinc-200 bg-zinc-50 ${className}`}
     />
   );
 }

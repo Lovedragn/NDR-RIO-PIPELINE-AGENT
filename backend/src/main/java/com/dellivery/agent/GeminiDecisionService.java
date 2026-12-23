@@ -14,31 +14,33 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
 import java.time.Duration;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 /**
  * Primary System One classifier backed by Gemini Decision 2 (`gemini-decision-2`)
  * with Resilience4j circuit breaker falling back to FallbackDecisionService (ADR-0002).
- * Only ever sends PII-scrubbed text.
+ * Only ever sends PII-scrubbed text plus concise context (never phone or address).
  */
 @Primary
 @Service
 public class GeminiDecisionService implements DecisionClassifier {
 
     private static final Logger log = LoggerFactory.getLogger(GeminiDecisionService.class);
+    private static final double CONFIDENCE_THRESHOLD = 0.70;
 
     private final AppProperties.Gemini props;
     private final FallbackDecisionService fallback;
+    private final RoutingMetricsService metrics;
     private final RestClient restClient;
     private final CircuitBreaker circuitBreaker;
 
     public GeminiDecisionService(AppProperties properties,
                                  FallbackDecisionService fallback,
+                                 RoutingMetricsService metrics,
                                  RestClient.Builder builder) {
         this.props = properties.gemini();
         this.fallback = fallback;
+        this.metrics = metrics;
         this.restClient = builder.build();
 
         CircuitBreakerConfig cbConfig = CircuitBreakerConfig.custom()
@@ -51,35 +53,50 @@ public class GeminiDecisionService implements DecisionClassifier {
 
     @Override
     public DecisionResult classify(String sanitizedMessage, Language currentLanguage, NdrReason ndrReason, String pendingAction) {
+        return classify(sanitizedMessage, currentLanguage, ndrReason, pendingAction, null);
+    }
+
+    @Override
+    public DecisionResult classify(String sanitizedMessage, Language currentLanguage, NdrReason ndrReason,
+                                   String pendingAction, String lastAssistantMessage) {
         if (!props.isLiveConfigured()) {
-            return fallback.classify(sanitizedMessage, currentLanguage, ndrReason, pendingAction);
+            return fallback.classify(sanitizedMessage, currentLanguage, ndrReason, pendingAction, lastAssistantMessage);
         }
 
         try {
-            return circuitBreaker.executeSupplier(() -> callDecisionApi(sanitizedMessage, currentLanguage, ndrReason, pendingAction));
+            return circuitBreaker.executeSupplier(() ->
+                    callDecisionApi(sanitizedMessage, currentLanguage, ndrReason, pendingAction, lastAssistantMessage));
         } catch (RuntimeException ex) {
-            log.warn("Gemini Decision 2 unavailable ({}), routing via fallback rules.", ex.getMessage());
-            return fallback.classify(sanitizedMessage, currentLanguage, ndrReason, pendingAction);
+            metrics.recordAiFailure();
+            log.warn("Gemini Decision 2 unavailable ({}), routing safely via fallback rules.", ex.getMessage());
+            DecisionResult fb = fallback.classify(sanitizedMessage, currentLanguage, ndrReason, pendingAction, lastAssistantMessage);
+            return fb.withSource("FALLBACK_AFTER_API_ERROR");
         }
     }
 
-    private DecisionResult callDecisionApi(String sanitizedMessage, Language currentLanguage, NdrReason ndrReason, String pendingAction) {
+    private DecisionResult callDecisionApi(String sanitizedMessage, Language currentLanguage, NdrReason ndrReason,
+                                           String pendingAction, String lastAssistantMessage) {
+        Map<String, Object> input = new LinkedHashMap<>();
+        input.put("message", sanitizedMessage == null ? "" : sanitizedMessage);
+        input.put("ndr_reason", ndrReason.name());
+        input.put("current_language", currentLanguage.getCode());
+        input.put("pending_action", pendingAction == null ? "NONE" : pendingAction);
+        if (lastAssistantMessage != null && !lastAssistantMessage.isBlank()) {
+            input.put("previous_assistant_question", lastAssistantMessage);
+        }
+
         Map<String, Object> payload = Map.of(
                 "model", props.decisionModel(),
-                "input", Map.of(
-                        "message", sanitizedMessage,
-                        "ndr_reason", ndrReason.name(),
-                        "current_language", currentLanguage.getCode(),
-                        "pending_action", pendingAction == null ? "NONE" : pendingAction
-                ),
+                "input", input,
                 "questions", List.of(
                         Map.of(
                                 "id", "intent",
                                 "type", "choice",
-                                "prompt", "Classify customer intent for this failed COD delivery message.",
+                                "prompt", "Classify customer intent for this failed COD delivery message. Never treat a courier complaint as order cancellation.",
                                 "choices", List.of("RESCHEDULE", "ADDRESS_UPDATE", "SWITCH_TO_PREPAID",
                                         "REFUSE_DELIVERY", "ORDER_NOT_RECOGNIZED", "CONFIRM_PENDING",
-                                        "REQUEST_HUMAN", "COMPLAINT_ABUSIVE", "GENERAL_QUERY")
+                                        "EMOTIONAL_COMPLAINT", "OPEN_CONVERSATION", "NO_PROMISE", "REDIRECT",
+                                        "REQUEST_HUMAN", "COMPLAINT_ABUSIVE", "CLARIFY_CONFLICT", "GENERAL_QUERY")
                         ),
                         Map.of(
                                 "id", "sentiment",
@@ -88,9 +105,25 @@ public class GeminiDecisionService implements DecisionClassifier {
                                 "choices", List.of("CALM", "CONFUSED", "FRUSTRATED", "ANGRY", "ABUSIVE")
                         ),
                         Map.of(
+                                "id", "urgency",
+                                "type", "choice",
+                                "prompt", "Classify urgency of the customer situation.",
+                                "choices", List.of("LOW", "MEDIUM", "HIGH")
+                        ),
+                        Map.of(
                                 "id", "customer_agreed",
                                 "type", "noul",
                                 "prompt", "Did the customer explicitly agree or confirm the proposed delivery action?"
+                        ),
+                        Map.of(
+                                "id", "ambiguous",
+                                "type", "noul",
+                                "prompt", "Is the customer message ambiguous, conflicting, or lacking enough context?"
+                        ),
+                        Map.of(
+                                "id", "needs_generative_ai",
+                                "type", "noul",
+                                "prompt", "Does this message need an empathetic, context-aware generative reply instead of a template?"
                         ),
                         Map.of(
                                 "id", "human_handover",
@@ -108,7 +141,9 @@ public class GeminiDecisionService implements DecisionClassifier {
                 .body(JsonNode.class);
 
         if (root == null || !root.has("answers")) {
-            return fallback.classify(sanitizedMessage, currentLanguage, ndrReason, pendingAction);
+            metrics.recordAiFailure();
+            return fallback.classify(sanitizedMessage, currentLanguage, ndrReason, pendingAction, lastAssistantMessage)
+                    .withSource("FALLBACK_EMPTY_RESPONSE");
         }
 
         JsonNode answers = root.path("answers");
@@ -118,10 +153,32 @@ public class GeminiDecisionService implements DecisionClassifier {
 
         Map<String, Double> sentimentProbs = extractProbs(answers.path("sentiment").path("probabilities"));
         String sentiment = answers.path("sentiment").path("choice").asText("CALM");
+        String urgency = answers.path("urgency").path("choice").asText("LOW");
 
         boolean agreed = answers.path("customer_agreed").path("value").asBoolean(false);
+        boolean ambiguous = answers.path("ambiguous").path("value").asBoolean(false);
+        boolean needsGen = answers.path("needs_generative_ai").path("value").asBoolean(false);
         boolean handover = answers.path("human_handover").path("value").asBoolean(false);
         double escalationScore = answers.path("human_handover").path("probability").asDouble(handover ? 0.9 : 0.1);
+
+        boolean lowConfidence = intentConfidence < CONFIDENCE_THRESHOLD;
+        boolean routeToGenerative = needsGen || ambiguous || lowConfidence
+                || "OPEN_CONVERSATION".equals(intent)
+                || "EMOTIONAL_COMPLAINT".equals(intent)
+                || "CLARIFY_CONFLICT".equals(intent)
+                || "FRUSTRATED".equals(sentiment)
+                || "ANGRY".equals(sentiment);
+
+        List<String> emotions = new ArrayList<>();
+        if ("FRUSTRATED".equals(sentiment) || "ANGRY".equals(sentiment)) emotions.add("FRUSTRATION");
+        if ("HIGH".equals(urgency)) emotions.add("URGENCY");
+        if ("CONFUSED".equals(sentiment)) emotions.add("CONFUSION");
+
+        String reason = routeToGenerative
+                ? (lowConfidence ? "Low Decision 2 confidence (" + Math.round(intentConfidence * 100) + "%); escalated to generative AI"
+                : ambiguous ? "Ambiguous message; escalated to generative AI for clarification"
+                : "Complex/emotional message routed to generative AI")
+                : "Confident Decision 2 classification";
 
         Language detectedLang = fallback.detectLanguage(sanitizedMessage, currentLanguage);
         return new DecisionResult(
@@ -134,7 +191,13 @@ public class GeminiDecisionService implements DecisionClassifier {
                 handover,
                 escalationScore,
                 detectedLang,
-                "GEMINI_DECISION_2"
+                "GEMINI_DECISION_2",
+                emotions,
+                urgency,
+                ambiguous,
+                routeToGenerative,
+                reason,
+                routeToGenerative ? RoutingMethod.GENERATIVE_MODEL : RoutingMethod.DECISION_MODEL
         );
     }
 

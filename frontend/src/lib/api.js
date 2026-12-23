@@ -85,19 +85,19 @@ export function statusColor(status) {
     case "ADDRESS_UPDATED":
     case "SWITCHED_TO_PREPAID":
     case "DELIVERED":
-      return "bg-emerald-50 text-emerald-800 ring-emerald-200";
+      return "border-emerald-300 bg-white text-emerald-800";
     case "ESCALATED":
-      return "bg-rose-50 text-rose-800 ring-rose-200";
+      return "border-rose-300 bg-white text-rose-700";
     case "RTO_CONFIRMED":
     case "OPTED_OUT":
-      return "bg-slate-100 text-slate-700 ring-slate-300";
+      return "border-zinc-300 bg-zinc-50 text-zinc-700";
     case "COLLECTING_DETAILS":
     case "WAITING_FOR_CONFIRMATION":
-      return "bg-amber-50 text-amber-800 ring-amber-200";
+      return "border-amber-300 bg-white text-amber-800";
     case "WAITING_FOR_CUSTOMER":
-      return "bg-sky-50 text-sky-800 ring-sky-200";
+      return "border-zinc-300 bg-white text-zinc-700";
     default:
-      return "bg-slate-50 text-slate-700 ring-slate-200";
+      return "border-zinc-200 bg-white text-zinc-700";
   }
 }
 
@@ -105,14 +105,14 @@ export function sentimentColor(sentiment) {
   switch (sentiment) {
     case "ANGRY":
     case "ABUSIVE":
-      return "bg-rose-50 text-rose-800 ring-rose-200";
+      return "border-rose-300 bg-white text-rose-700";
     case "FRUSTRATED":
     case "CONFUSED":
-      return "bg-amber-50 text-amber-800 ring-amber-200";
+      return "border-amber-300 bg-white text-amber-800";
     case "CALM":
-      return "bg-emerald-50 text-emerald-800 ring-emerald-200";
+      return "border-emerald-300 bg-white text-emerald-800";
     default:
-      return "bg-slate-50 text-slate-700 ring-slate-200";
+      return "border-zinc-200 bg-white text-zinc-700";
   }
 }
 
@@ -120,8 +120,6 @@ export function langLabel(code) {
   switch ((code || "").toLowerCase()) {
     case "hi":
       return "हिन्दी";
-    case "hinglish":
-      return "Hinglish";
     case "ta":
       return "தமிழ்";
     default:

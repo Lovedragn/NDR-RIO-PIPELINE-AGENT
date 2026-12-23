@@ -49,13 +49,38 @@ public class RescueActionService {
     public TmsWriteResult confirmReattempt(Conversation conversation, LocalDate date, String slot) {
         DeliveryDateValidator.ValidationResult validation = dateValidator.validate(date, slot);
         if (!validation.valid()) {
-            throw new IllegalArgumentException(validation.reason());
+            return new TmsWriteResult(false, false, null, validation.reason(), validation.reasonCode().name());
         }
         Shipment shipment = conversation.getShipment();
-        TmsWriteResult res = tmsService.executeReattempt(
-                shipment,
-                conversation.getConversationCode(),
-                new TmsReattemptRequest(date, validation.suggestedSlot(), "Customer confirmed via NDR Rescue"));
+        if (shipment.getCustomerPincode() != null && !shipment.getCustomerPincode().isBlank()) {
+            try {
+                TmsPincodeResult pinCheck = tmsService.verifyPincode(shipment, shipment.getCustomerPincode());
+                if (!pinCheck.serviceable()) {
+                    return new TmsWriteResult(false, false, null,
+                            "Pincode " + shipment.getCustomerPincode() + " is not serviceable.",
+                            "UNSERVICEABLE_PINCODE");
+                }
+                if (shipment.getPaymentMode() == PaymentMode.COD && !pinCheck.codAvailable()) {
+                    return new TmsWriteResult(false, false, null,
+                            "COD is not available for pincode " + shipment.getCustomerPincode() + ".",
+                            "COD_UNAVAILABLE");
+                }
+            } catch (RuntimeException ex) {
+                // Fail-open on transient pincode lookup error so Layer 3 TMS write remains authoritative
+            }
+        }
+        TmsWriteResult res;
+        try {
+            res = tmsService.executeReattempt(
+                    shipment,
+                    conversation.getConversationCode(),
+                    new TmsReattemptRequest(date, validation.suggestedSlot(), "Customer confirmed via NDR Rescue"));
+        } catch (RuntimeException ex) {
+            return new TmsWriteResult(false, false, null, ex.getMessage(), "ERROR");
+        }
+        if (!res.success()) {
+            return res;
+        }
 
         shipment.setScheduledDate(date);
         shipment.setScheduledSlot(validation.suggestedSlot());
@@ -84,11 +109,19 @@ public class RescueActionService {
 
         String line1 = (input.houseNo() != null ? input.houseNo().trim() : "")
                 + (input.street() != null && !input.street().isBlank() ? ", " + input.street().trim() : "");
-        TmsWriteResult res = tmsService.executeAddressUpdate(
-                shipment,
-                conversation.getConversationCode(),
-                new TmsAddressRequest(line1, input.landmark(), input.city(), input.pincode())
-        );
+        TmsWriteResult res;
+        try {
+            res = tmsService.executeAddressUpdate(
+                    shipment,
+                    conversation.getConversationCode(),
+                    new TmsAddressRequest(line1, input.landmark(), input.city(), input.pincode())
+            );
+        } catch (RuntimeException ex) {
+            return new TmsWriteResult(false, false, null, ex.getMessage(), "ERROR");
+        }
+        if (!res.success()) {
+            return res;
+        }
 
         shipment.setCustomerPincode(input.pincode());
         shipment.setCustomerCity(input.city());
@@ -109,7 +142,15 @@ public class RescueActionService {
     @Transactional
     public TmsWriteResult switchToPrepaid(Conversation conversation) {
         Shipment shipment = conversation.getShipment();
-        TmsWriteResult res = tmsService.executePrepaidSwitch(shipment, conversation.getConversationCode());
+        TmsWriteResult res;
+        try {
+            res = tmsService.executePrepaidSwitch(shipment, conversation.getConversationCode());
+        } catch (RuntimeException ex) {
+            return new TmsWriteResult(false, false, null, ex.getMessage(), "ERROR");
+        }
+        if (!res.success()) {
+            return res;
+        }
 
         shipment.setPaymentMode(PaymentMode.PREPAID);
         shipment.setShipmentStatus(ShipmentStatus.SWITCHED_TO_PREPAID);
@@ -128,7 +169,15 @@ public class RescueActionService {
     @Transactional
     public TmsWriteResult confirmRto(Conversation conversation, String reason) {
         Shipment shipment = conversation.getShipment();
-        TmsWriteResult res = tmsService.executeRto(shipment, conversation.getConversationCode(), reason);
+        TmsWriteResult res;
+        try {
+            res = tmsService.executeRto(shipment, conversation.getConversationCode(), reason);
+        } catch (RuntimeException ex) {
+            return new TmsWriteResult(false, false, null, ex.getMessage(), "ERROR");
+        }
+        if (!res.success()) {
+            return res;
+        }
 
         shipment.setShipmentStatus(ShipmentStatus.RTO_CONFIRMED);
         shipmentRepository.save(shipment);
@@ -167,13 +216,17 @@ public class RescueActionService {
         Shipment shipment = conversation.getShipment();
         long seconds = Math.max(1, Duration.between(conversation.getCreatedAt(), Instant.now()).getSeconds());
         int avoided = rescued ? rescueProps.estimatedRtoCostInr() : 0;
+        String method = conversation.getLastProcessingMethod() != null
+                ? conversation.getLastProcessingMethod()
+                : "JAVA_RULE";
         outcomeRepository.findByShipmentId(shipment.getId())
                 .ifPresentOrElse(existing -> {
                     existing.setOutcome(outcome);
                     existing.setRescued(rescued);
+                    existing.setResolutionMethod(method);
                     outcomeRepository.save(existing);
                 }, () -> outcomeRepository.save(new RescueOutcome(
-                        shipment, conversation, outcome, rescued, seconds,
-                        rescueProps.estimatedRescueCostInr(), avoided)));
+                        shipment, conversation, outcome, rescued, method, seconds,
+                        null, rescueProps.estimatedRescueCostInr(), avoided)));
     }
 }

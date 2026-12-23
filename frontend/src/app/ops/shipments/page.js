@@ -81,14 +81,14 @@ export default function ShipmentsPage() {
       }
     >
       <div className="space-y-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-          <div className="flex flex-wrap items-center gap-2.5">
+        <div className="rounded-md border border-zinc-200 bg-white p-3">
+          <div className="flex flex-wrap items-center gap-2">
             <div className="relative min-w-[220px] flex-1">
               <label htmlFor="shipment-search" className="sr-only">
                 Search AWB, brand, or customer
               </label>
               <Search
-                className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400"
+                className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-zinc-400"
                 aria-hidden="true"
               />
               <input
@@ -98,7 +98,7 @@ export default function ShipmentsPage() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && load()}
-                className="h-9 w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15"
+                className="h-9 w-full rounded-md border border-zinc-200 bg-white pl-9 pr-3 text-xs text-zinc-950 placeholder:text-zinc-400 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
               />
             </div>
 
@@ -106,7 +106,7 @@ export default function ShipmentsPage() {
               aria-label="Filter by brand"
               value={brand}
               onChange={(e) => setBrand(e.target.value)}
-              className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-800 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15"
+              className="h-9 rounded-md border border-zinc-200 bg-white px-2.5 text-xs text-zinc-900 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
             >
               <option value="">All brands</option>
               <option value="KalaWear">KalaWear</option>
@@ -119,7 +119,7 @@ export default function ShipmentsPage() {
               aria-label="Filter by NDR reason"
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-800 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15"
+              className="h-9 rounded-md border border-zinc-200 bg-white px-2.5 text-xs text-zinc-900 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
             >
               <option value="">All NDR reasons</option>
               <option value="CUSTOMER_UNAVAILABLE">Customer Unavailable</option>
@@ -135,7 +135,7 @@ export default function ShipmentsPage() {
               aria-label="Filter by conversation status"
               value={status}
               onChange={(e) => setStatus(e.target.value)}
-              className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-800 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15"
+              className="h-9 rounded-md border border-zinc-200 bg-white px-2.5 text-xs text-zinc-900 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
             >
               <option value="">All states</option>
               <option value="WAITING_FOR_CUSTOMER">Waiting</option>
@@ -150,12 +150,11 @@ export default function ShipmentsPage() {
               aria-label="Filter by language"
               value={language}
               onChange={(e) => setLanguage(e.target.value)}
-              className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-800 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15"
+              className="h-9 rounded-md border border-zinc-200 bg-white px-2.5 text-xs text-zinc-900 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
             >
               <option value="">All languages</option>
               <option value="EN">English</option>
               <option value="HI">Hindi</option>
-              <option value="HINGLISH">Hinglish</option>
               <option value="TA">Tamil</option>
             </select>
 
@@ -174,10 +173,10 @@ export default function ShipmentsPage() {
 
         <ErrorBanner message={error} onRetry={load} />
 
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <div className="overflow-hidden rounded-md border border-zinc-200 bg-white">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[900px] text-left text-[13px]">
-              <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+              <thead className="border-b border-zinc-200 bg-white text-[11px] font-medium uppercase tracking-wider text-zinc-500">
                 <tr>
                   <th className="px-4 py-3">AWB / Customer</th>
                   <th className="px-4 py-3">Brand</th>
@@ -190,7 +189,7 @@ export default function ShipmentsPage() {
                   <th className="px-4 py-3 text-right">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-zinc-200">
                 {loading ? (
                   <SkeletonRows rows={6} cols={9} />
                 ) : rows.length === 0 ? (
@@ -213,23 +212,23 @@ export default function ShipmentsPage() {
                   rows.map((r) => (
                     <tr
                       key={r.conversationId}
-                      className="transition-colors hover:bg-slate-50"
+                      className="transition-colors hover:bg-zinc-50"
                     >
                       <td className="px-4 py-3">
-                        <div className="font-mono-data font-semibold text-slate-900">
+                        <div className="font-mono-data font-medium text-zinc-950">
                           {r.awb}
                         </div>
-                        <div className="text-xs text-slate-500">
+                        <div className="text-xs text-zinc-500">
                           {r.customerName} · {r.city} ({r.pincode})
                         </div>
                       </td>
-                      <td className="px-4 py-3 font-medium text-slate-800">
+                      <td className="px-4 py-3 font-medium text-zinc-900">
                         {r.brand}
                       </td>
-                      <td className="px-4 py-3 text-slate-600">
+                      <td className="px-4 py-3 text-zinc-600">
                         {prettyEnum(r.reasonCode)}
                       </td>
-                      <td className="px-4 py-3 text-slate-600">
+                      <td className="px-4 py-3 text-zinc-600">
                         {langLabel(r.language)}
                       </td>
                       <td className="px-4 py-3">
@@ -238,7 +237,7 @@ export default function ShipmentsPage() {
                             {prettyEnum(r.lastSentiment)}
                           </StatusPill>
                         ) : (
-                          <span className="text-slate-400">—</span>
+                          <span className="text-zinc-400">—</span>
                         )}
                       </td>
                       <td className="px-4 py-3">
@@ -246,16 +245,16 @@ export default function ShipmentsPage() {
                           {prettyEnum(r.conversationStatus)}
                         </StatusPill>
                       </td>
-                      <td className="px-4 py-3 text-slate-600">
+                      <td className="px-4 py-3 text-zinc-600">
                         {prettyEnum(r.shipmentStatus)}
                       </td>
-                      <td className="tabular-nums px-4 py-3 text-right font-medium text-slate-900">
+                      <td className="tabular-nums px-4 py-3 text-right font-medium text-zinc-950">
                         ₹{Number(r.codAmount).toLocaleString("en-IN")}
                       </td>
                       <td className="px-4 py-3 text-right">
                         <Link
                           href={`/ops/conversations/${r.conversationId}`}
-                          className="inline-flex h-7 items-center rounded-md border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-800 transition-colors hover:border-blue-600 hover:text-blue-700"
+                          className="inline-flex h-7 items-center rounded border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-900 transition-colors hover:border-zinc-950"
                         >
                           Open
                         </Link>

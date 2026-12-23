@@ -37,7 +37,7 @@ The fast structured-decision layer (Gemini Decision 2 with fallback) that return
 _Avoid_: Chatbot, prompt model
 
 **System Two (Conversation Model)**:
-The generative language layer that understands complex non-sensitive phrasing and drafts natural replies in English, Hindi, Hinglish, or Tamil.
+The generative language layer that understands complex non-sensitive phrasing and drafts natural replies in English, Hindi, or Tamil.
 _Avoid_: Decision engine, rules engine
 
 **PII Scrub**:
@@ -59,3 +59,11 @@ _Avoid_: Request ID, retry token
 **Ops Agent**:
 A Dellivery support desk user who monitors **NDR** queues, reviews AI classifications, and handles **Human Takeover** threads in the ops console.
 _Avoid_: Admin user, CSR bot
+
+**Context Summary**:
+A short compressed summary of older PII-scrubbed turns stored on a **Conversation**, keeping external AI prompts within a bounded context window alongside the most recent turns.
+_Avoid_: Full chat log, prompt dump
+
+**Customer Profile**:
+A lightweight cross-**Shipment** record keyed by customer identity holding only preferred language, opt-out state, and prior outcome counts — never raw chat transcripts from previous **AWB** threads.
+_Avoid_: Global chat history, merged thread

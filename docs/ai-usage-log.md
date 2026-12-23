@@ -8,7 +8,7 @@ Tracks AI models, routing policy, cost guardrails, and privacy controls used in 
 | --- | --- | --- | --- | --- |
 | **Safety Layer** | Local Java regex & rules (`StopDetectionService`, `PiiProtectionService`) | Deterministic STOP detection and local PII redaction (phone, email, pincode, address fragments) | 100% local; zero external calls | N/A (authoritative) |
 | **System One (Decision Classifier)** | `gemini-decision-2` (Gemini Decisions API) | Single-request structured classification: intent, sentiment, escalation score, customer agreement | Receives **only PII-scrubbed text**; never raw phone or address (**ADR-0001**) | `FallbackDecisionService` (Resilience4j circuit breaker, **ADR-0002**) |
-| **System Two (Conversation Model)** | Gemini Generative Model (configurable via `GEMINI_MODEL`) | Natural multilingual reply drafting in English, Hindi, Hinglish, and Tamil | Receives **only PII-scrubbed text**; outbound false-promise guard blocks discount/refund/free-delivery | Multilingual safe templates (`GeminiConversationService`) |
+| **System Two (Conversation Model)** | `gemini-3.5-flash-lite` (configurable via `GEMINI_GENERATIVE_MODEL`) | Natural multilingual reply drafting in English, Hindi, Hinglish, and Tamil | Receives **only PII-scrubbed text**; outbound false-promise guard blocks discount/refund/free-delivery | Multilingual safe templates (`GeminiConversationService`) |
 | **Business Rules & Execution** | Java 21 / Spring Boot | Date/slot validation (IST, no Sundays), pincode serviceability, confirmation gating, idempotent TMS writes | Authoritative state machine | N/A |
 
 ## 2. Cost Guardrails (Target: < ₹10 / Rescued Shipment)

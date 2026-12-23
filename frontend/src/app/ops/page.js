@@ -76,7 +76,7 @@ export default function OpsOverviewPage() {
           </Button>
           <Link
             href="/simulator"
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-blue-600 px-3 text-xs font-medium text-white transition-colors hover:bg-blue-700"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-blue-600 bg-blue-600 px-3 text-xs font-medium text-white transition-colors hover:bg-blue-700"
           >
             Launch Simulator
             <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -98,10 +98,10 @@ export default function OpsOverviewPage() {
         ) : (
           analytics && (
             <>
-              {/* Hairline-divided KPI strip (Operate precision — no boxed icon sprawl) */}
+              {/* Hairline-divided KPI strip */}
               <section
                 aria-label="Key rescue metrics"
-                className="grid grid-cols-1 divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white sm:grid-cols-2 sm:divide-x lg:grid-cols-4 lg:divide-y-0"
+                className="grid grid-cols-1 divide-y divide-zinc-200 overflow-hidden rounded-md border border-zinc-200 bg-white sm:grid-cols-2 sm:divide-x lg:grid-cols-4 lg:divide-y-0"
               >
                 <StripStat
                   label="Total NDR shipments"
@@ -112,7 +112,7 @@ export default function OpsOverviewPage() {
                   label="Rescued shipments"
                   value={analytics.rescuedShipments}
                   detail={`${analytics.rescueRatePercent}% rescue rate`}
-                  tone="text-emerald-700"
+                  tone="text-emerald-800"
                 />
                 <StripStat
                   label="Estimated RTO savings"
@@ -123,19 +123,19 @@ export default function OpsOverviewPage() {
                   label="Escalated to human"
                   value={analytics.escalatedConversations}
                   detail={`${analytics.rtoConfirmations} RTO · ${analytics.optedOutConversations} opted out`}
-                  tone={analytics.escalatedConversations > 0 ? "text-orange-600" : "text-slate-900"}
+                  tone={analytics.escalatedConversations > 0 ? "text-rose-700" : "text-zinc-950"}
                 />
               </section>
 
               <div className="grid gap-6 lg:grid-cols-3">
-                <section className="overflow-hidden rounded-xl border border-slate-200 bg-white lg:col-span-2">
-                  <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
-                    <h2 className="text-sm font-semibold text-slate-900">
+                <section className="overflow-hidden rounded-md border border-zinc-200 bg-white lg:col-span-2">
+                  <div className="flex items-center justify-between border-b border-zinc-200 px-5 py-3.5">
+                    <h2 className="text-sm font-semibold text-zinc-950">
                       Priority escalation queue
                     </h2>
                     <Link
                       href="/ops/shipments?status=ESCALATED"
-                      className="text-xs font-medium text-blue-600 hover:underline"
+                      className="text-xs font-medium text-zinc-600 hover:text-zinc-950 hover:underline"
                     >
                       View all shipments
                     </Link>
@@ -143,17 +143,17 @@ export default function OpsOverviewPage() {
 
                   {escalated.length === 0 ? (
                     <div className="p-6">
-                      <div className="flex items-center gap-2.5 rounded-lg bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800 ring-1 ring-inset ring-emerald-200">
+                      <div className="flex items-center gap-2.5 rounded-md border border-emerald-200 bg-white px-4 py-3 text-xs font-medium text-emerald-800">
                         <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                         Queue clear — no conversations waiting for human takeover.
                       </div>
                     </div>
                   ) : (
-                    <div className="divide-y divide-slate-100">
+                    <div className="divide-y divide-zinc-200">
                       {escalated.map((item) => (
                         <div
                           key={item.conversationId}
-                          className="flex flex-wrap items-center justify-between gap-4 px-5 py-4 transition-colors hover:bg-slate-50"
+                          className="flex flex-wrap items-center justify-between gap-4 px-5 py-4 transition-colors hover:bg-zinc-50"
                         >
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
@@ -161,26 +161,26 @@ export default function OpsOverviewPage() {
                                 className="h-4 w-4 shrink-0 text-rose-600"
                                 aria-hidden="true"
                               />
-                              <span className="font-mono-data text-sm font-semibold text-slate-900">
+                              <span className="font-mono-data text-sm font-medium text-zinc-950">
                                 {item.awb}
                               </span>
-                              <span className="text-xs text-slate-500">
+                              <span className="text-xs text-zinc-500">
                                 {item.brand}
                               </span>
-                              <StatusPill className="bg-slate-100 text-slate-700 ring-slate-200">
+                              <StatusPill className="border-zinc-200 bg-white text-zinc-700">
                                 {langLabel(item.language)}
                               </StatusPill>
                             </div>
-                            <p className="mt-1 text-xs text-slate-600">
+                            <p className="mt-1 text-xs text-zinc-600">
                               {item.customerName} · {prettyEnum(item.reasonCode)} · Sentiment:{" "}
-                              <span className="font-semibold text-rose-700">
+                              <span className="font-medium text-rose-700">
                                 {item.lastSentiment || "Unknown"}
                               </span>
                             </p>
                           </div>
                           <Link
                             href={`/ops/conversations/${item.conversationId}`}
-                            className="inline-flex h-8 items-center rounded-lg bg-orange-600 px-3 text-xs font-medium text-white transition-colors hover:bg-orange-700"
+                            className="inline-flex h-8 items-center rounded-md border border-rose-600 bg-rose-600 px-3 text-xs font-medium text-white transition-colors hover:bg-rose-700"
                           >
                             Take over
                           </Link>
@@ -190,11 +190,11 @@ export default function OpsOverviewPage() {
                   )}
                 </section>
 
-                <section className="rounded-xl border border-slate-200 bg-white p-5">
-                  <h2 className="text-sm font-semibold text-slate-900">
+                <section className="rounded-md border border-zinc-200 bg-white p-5">
+                  <h2 className="text-sm font-semibold text-zinc-950">
                     Language distribution
                   </h2>
-                  <p className="mt-0.5 text-xs text-slate-500">
+                  <p className="mt-0.5 text-xs text-zinc-500">
                     Preferred script across active and resolved threads
                   </p>
                   <div className="mt-5 space-y-4">
@@ -206,16 +206,16 @@ export default function OpsOverviewPage() {
                         return (
                           <div key={code}>
                             <div className="flex items-baseline justify-between text-xs">
-                              <span className="font-medium text-slate-800">
+                              <span className="font-medium text-zinc-900">
                                 {langLabel(code)}
                               </span>
-                              <span className="tabular-nums text-slate-500">
+                              <span className="tabular-nums text-zinc-500">
                                 {count} ({pct}%)
                               </span>
                             </div>
-                            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                            <div className="mt-1.5 h-1.5 overflow-hidden bg-zinc-100">
                               <div
-                                className="h-full rounded-full bg-blue-600 transition-all duration-200"
+                                className="h-full bg-blue-600 transition-all duration-200"
                                 style={{ width: `${pct}%` }}
                               />
                             </div>
@@ -227,14 +227,14 @@ export default function OpsOverviewPage() {
                 </section>
               </div>
 
-              <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-                <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
-                  <h2 className="text-sm font-semibold text-slate-900">
+              <section className="overflow-hidden rounded-md border border-zinc-200 bg-white">
+                <div className="flex items-center justify-between border-b border-zinc-200 px-5 py-3.5">
+                  <h2 className="text-sm font-semibold text-zinc-950">
                     Recent NDR conversations
                   </h2>
                   <Link
                     href="/ops/shipments"
-                    className="text-xs font-medium text-blue-600 hover:underline"
+                    className="text-xs font-medium text-zinc-600 hover:text-zinc-950 hover:underline"
                   >
                     Open full queue
                   </Link>
@@ -250,7 +250,7 @@ export default function OpsOverviewPage() {
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-[13px]">
-                      <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                      <thead className="border-b border-zinc-200 bg-white text-[11px] font-medium uppercase tracking-wider text-zinc-500">
                         <tr>
                           <th className="px-5 py-3">AWB</th>
                           <th className="px-5 py-3">Brand</th>
@@ -260,27 +260,27 @@ export default function OpsOverviewPage() {
                           <th className="px-5 py-3 text-right">COD value</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100">
+                      <tbody className="divide-y divide-zinc-200">
                         {shipments.slice(0, 6).map((item) => (
                           <tr
                             key={item.conversationId}
-                            className="transition-colors hover:bg-slate-50"
+                            className="transition-colors hover:bg-zinc-50"
                           >
                             <td className="px-5 py-3">
                               <Link
                                 href={`/ops/conversations/${item.conversationId}`}
-                                className="font-mono-data font-semibold text-blue-700 hover:underline"
+                                className="font-mono-data font-medium text-zinc-950 underline decoration-zinc-300 underline-offset-2 hover:decoration-zinc-950"
                               >
                                 {item.awb}
                               </Link>
                             </td>
-                            <td className="px-5 py-3 text-slate-800">
+                            <td className="px-5 py-3 text-zinc-800">
                               {item.brand}
                             </td>
-                            <td className="px-5 py-3 text-slate-600">
+                            <td className="px-5 py-3 text-zinc-600">
                               {prettyEnum(item.reasonCode)}
                             </td>
-                            <td className="px-5 py-3 text-slate-600">
+                            <td className="px-5 py-3 text-zinc-600">
                               {langLabel(item.language)}
                             </td>
                             <td className="px-5 py-3">
@@ -288,7 +288,7 @@ export default function OpsOverviewPage() {
                                 {prettyEnum(item.conversationStatus)}
                               </StatusPill>
                             </td>
-                            <td className="tabular-nums px-5 py-3 text-right font-medium text-slate-900">
+                            <td className="tabular-nums px-5 py-3 text-right font-medium text-zinc-950">
                               ₹{Number(item.codAmount).toLocaleString("en-IN")}
                             </td>
                           </tr>
@@ -306,14 +306,14 @@ export default function OpsOverviewPage() {
   );
 }
 
-function StripStat({ label, value, detail, tone = "text-slate-950" }) {
+function StripStat({ label, value, detail, tone = "text-zinc-950" }) {
   return (
     <div className="p-5">
-      <p className="text-xs font-medium text-slate-600">{label}</p>
+      <p className="text-xs font-medium text-zinc-500">{label}</p>
       <p className={`tabular-nums mt-1.5 text-2xl font-semibold tracking-tight ${tone}`}>
         {value}
       </p>
-      <p className="mt-1 text-xs text-slate-500">{detail}</p>
+      <p className="mt-1 text-xs text-zinc-500">{detail}</p>
     </div>
   );
 }

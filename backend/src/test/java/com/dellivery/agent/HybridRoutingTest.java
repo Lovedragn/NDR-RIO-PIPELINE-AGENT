@@ -1,0 +1,207 @@
+package com.dellivery.agent;
+
+import com.dellivery.conversation.Conversation;
+import com.dellivery.conversation.ConversationRepository;
+import com.dellivery.conversation.ConversationStatus;
+import com.dellivery.conversation.Language;
+import com.dellivery.shipment.NdrReason;
+import com.dellivery.shipment.PaymentMode;
+import com.dellivery.shipment.Shipment;
+import com.dellivery.shipment.ShipmentRepository;
+import com.dellivery.tms.TmsDtos.TmsWriteResult;
+import com.dellivery.tms.TmsService;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.*;
+
+@SpringBootTest
+@ActiveProfiles("dev")
+class HybridRoutingTest {
+
+    @Autowired
+    private ConversationOrchestrator orchestrator;
+
+    @Autowired
+    private RoutingMetricsService metrics;
+
+    @Autowired
+    private ShipmentRepository shipmentRepository;
+
+    @Autowired
+    private ConversationRepository conversationRepository;
+
+    @MockitoBean
+    private TmsService tmsService;
+
+    private Conversation freshConv(String prefix, NdrReason reason) {
+        String awb = prefix + "-" + UUID.randomUUID().toString().substring(0, 6);
+        when(tmsService.ensureEnriched(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(tmsService.executeReattempt(any(), anyString(), any()))
+                .thenReturn(new TmsWriteResult(true, false, "K-RE", "OK", "MOCK"));
+        when(tmsService.executeOptOut(any(), anyString()))
+                .thenReturn(new TmsWriteResult(true, false, "K-OO", "OK", "MOCK"));
+        Shipment s = shipmentRepository.save(new Shipment(
+                awb, "NDR-" + awb, "TestBrand", "Customer", "******0000",
+                "560034", "Bengaluru", reason, PaymentMode.COD, BigDecimal.valueOf(999), Instant.now()));
+        return conversationRepository.save(new Conversation("CONV-" + awb, s, Language.EN));
+    }
+
+    @Test
+    void stopRoutesViaJavaRuleAndBlocksActiveConversation() {
+        Conversation c = freshConv("HYB-STOP", NdrReason.CUSTOMER_UNAVAILABLE);
+        orchestrator.sendInitialOutreach(c, Language.EN);
+
+        var out = orchestrator.handleCustomerMessage(c, "STOP", Language.EN);
+        assertEquals(RoutingMethod.JAVA_RULE, out.decision().processingMethod());
+        assertEquals(ConversationStatus.OPTED_OUT, out.conversation().getStatus());
+        assertTrue(out.conversation().isAiPaused());
+
+        var after = orchestrator.handleCustomerMessage(c, "Tomorrow evening please", Language.EN);
+        assertEquals(ConversationStatus.OPTED_OUT, after.conversation().getStatus());
+        verify(tmsService, never()).executeReattempt(any(), anyString(), any());
+    }
+
+    @Test
+    void interactiveButtonPayloadRoutesViaJavaRule() {
+        Conversation c = freshConv("HYB-BTN", NdrReason.CUSTOMER_UNAVAILABLE);
+        orchestrator.sendInitialOutreach(c, Language.EN);
+
+        var out = orchestrator.handleCustomerMessage(c, "Tomorrow evening works", Language.EN, "ACTION:RESCHEDULE_TOMORROW_EVE");
+        assertEquals(RoutingMethod.JAVA_RULE, out.decision().processingMethod());
+        assertEquals("RESCHEDULE", out.decision().intent());
+        assertEquals(ConversationStatus.WAITING_FOR_CONFIRMATION, out.conversation().getStatus());
+        assertFalse(out.interactiveButtons().isEmpty());
+    }
+
+    @Test
+    void thanksRoutesViaJavaRule() {
+        Conversation c = freshConv("HYB-THX", NdrReason.CUSTOMER_UNAVAILABLE);
+        var out = orchestrator.handleCustomerMessage(c, "Thanks", Language.EN);
+        assertEquals(RoutingMethod.JAVA_RULE, out.decision().processingMethod());
+        assertEquals("THANKS", out.decision().intent());
+    }
+
+    @Test
+    void okWithoutPendingActionAsksClarificationNeverMutatesShipment() {
+        Conversation c = freshConv("HYB-OK", NdrReason.CUSTOMER_UNAVAILABLE);
+        orchestrator.handleCustomerMessage(c, "Hi", Language.EN);
+        var out = orchestrator.handleCustomerMessage(c, "OK", Language.EN);
+
+        assertEquals(RoutingMethod.JAVA_RULE, out.decision().processingMethod());
+        assertEquals("CLARIFY_AMBIGUOUS", out.decision().intent());
+        assertEquals(ConversationStatus.WAITING_FOR_CUSTOMER, out.conversation().getStatus());
+        verify(tmsService, never()).executeReattempt(any(), anyString(), any());
+    }
+
+    @Test
+    void soundsGoodAfterConfirmationQuestionConfirmsPendingAction() {
+        Conversation c = freshConv("HYB-SG", NdrReason.CUSTOMER_UNAVAILABLE);
+        orchestrator.sendInitialOutreach(c, Language.EN);
+        c.setStatus(ConversationStatus.WAITING_FOR_CONFIRMATION);
+        conversationRepository.save(c);
+
+        var out = orchestrator.handleCustomerMessage(c, "Sounds good", Language.EN);
+        assertEquals(RoutingMethod.DECISION_MODEL, out.decision().processingMethod());
+        assertEquals("CONFIRM_PENDING", out.decision().intent());
+        assertEquals(ConversationStatus.RESOLVED, out.conversation().getStatus());
+    }
+
+    @Test
+    void refuseOrderAsksConfirmationBeforeRto() {
+        Conversation c = freshConv("HYB-REF", NdrReason.REFUSED_DELIVERY);
+        var out = orchestrator.handleCustomerMessage(c, "I don't want it anymore", Language.EN);
+        assertEquals(RoutingMethod.DECISION_MODEL, out.decision().processingMethod());
+        assertEquals("REFUSE_DELIVERY", out.decision().intent());
+        assertEquals(ConversationStatus.WAITING_FOR_CONFIRMATION, out.conversation().getStatus());
+        verify(tmsService, never()).executeRto(any(), anyString(), anyString());
+    }
+
+    @Test
+    void courierComplaintAndBirthdayUrgencyRouteToGenerativeAiNotRto() {
+        Conversation c = freshConv("HYB-BDAY", NdrReason.CUSTOMER_UNAVAILABLE);
+        var out = orchestrator.handleCustomerMessage(
+                c,
+                "I called the delivery man several times and asked him to wait 10 minutes, but he cancelled my order. It's for my daughter's birthday!",
+                Language.EN
+        );
+        assertEquals(RoutingMethod.GENERATIVE_MODEL, out.decision().processingMethod());
+        assertEquals("EMOTIONAL_COMPLAINT", out.decision().intent());
+        assertEquals("HIGH", out.decision().urgency());
+        assertTrue(out.replyMessage().getContent().toLowerCase().contains("birthday"));
+        verify(tmsService, never()).executeRto(any(), anyString(), anyString());
+    }
+
+    @Test
+    void deliveryManWastedTimeRoutesToGenerativeAi() {
+        Conversation c = freshConv("HYB-WASTE", NdrReason.CUSTOMER_UNAVAILABLE);
+        var out = orchestrator.handleCustomerMessage(c, "Your delivery man wasted my time", Language.EN);
+        assertEquals(RoutingMethod.GENERATIVE_MODEL, out.decision().processingMethod());
+        assertTrue(out.decision().needsGenerativeAi());
+    }
+
+    @Test
+    void multiRequestAddressAndTomorrowRoutesToGenerativeAiAndShowsCard() {
+        Conversation c = freshConv("HYB-MULTI", NdrReason.ADDRESS_ISSUE);
+        var out = orchestrator.handleCustomerMessage(c, "Please change my address and deliver tomorrow", Language.EN);
+        assertEquals(RoutingMethod.GENERATIVE_MODEL, out.decision().processingMethod());
+        assertTrue(out.showAddressCard());
+        assertNotNull(out.conversation().getPendingDate());
+    }
+
+    @Test
+    void conflictingIntentRoutesToGenerativeClarification() {
+        Conversation c = freshConv("HYB-CONF", NdrReason.CUSTOMER_UNAVAILABLE);
+        var out = orchestrator.handleCustomerMessage(c, "Yes deliver tomorrow wait no cancel it", Language.EN);
+        assertEquals(RoutingMethod.GENERATIVE_MODEL, out.decision().processingMethod());
+        assertTrue(out.decision().ambiguous());
+        verify(tmsService, never()).executeRto(any(), anyString(), anyString());
+        verify(tmsService, never()).executeReattempt(any(), anyString(), any());
+    }
+
+    @Test
+    void neverOrderedRoutesToCalmVerification() {
+        Conversation c = freshConv("HYB-NOORD", NdrReason.ORDER_NOT_RECOGNIZED);
+        var out = orchestrator.handleCustomerMessage(c, "I never ordered this", Language.EN);
+        assertEquals(RoutingMethod.DECISION_MODEL, out.decision().processingMethod());
+        assertEquals("ORDER_NOT_RECOGNIZED", out.decision().intent());
+        verify(tmsService, never()).executeRto(any(), anyString(), anyString());
+    }
+
+    @Test
+    void failedTmsWriteNeverClaimsSuccess() {
+        Conversation c = freshConv("HYB-FAIL", NdrReason.CUSTOMER_UNAVAILABLE);
+        orchestrator.sendInitialOutreach(c, Language.EN);
+        when(tmsService.executeReattempt(any(), anyString(), any()))
+                .thenThrow(new RuntimeException("TMS 503 unavailable"));
+
+        var out = orchestrator.handleCustomerMessage(c, "Yes, tomorrow evening works fine", Language.EN);
+        assertTrue(out.replyMessage().getContent().toLowerCase().contains("couldn't complete")
+                || out.replyMessage().getContent().toLowerCase().contains("support team"));
+        assertNotEquals(ConversationStatus.RESOLVED, out.conversation().getStatus());
+    }
+
+    @Test
+    void routingMetricsTracksAllThreeTiers() {
+        metrics.reset();
+        Conversation c = freshConv("HYB-MET", NdrReason.CUSTOMER_UNAVAILABLE);
+        orchestrator.handleCustomerMessage(c, "Hi", Language.EN);
+        orchestrator.handleCustomerMessage(c, "My daughter needs this for her birthday tomorrow", Language.EN);
+        orchestrator.handleCustomerMessage(c, "I never ordered this", Language.EN);
+
+        var snap = metrics.snapshot();
+        assertTrue(((Long) snap.get("javaOnlyCount")) >= 1);
+        assertTrue(((Long) snap.get("generativeModelCalls")) >= 1);
+        assertTrue(((Long) snap.get("decisionModelCalls")) >= 1);
+    }
+}

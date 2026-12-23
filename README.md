@@ -6,11 +6,15 @@ AI-powered Cash on Delivery (COD) shipment rescue system built with **Spring Boo
 
 ## Architecture Highlights
 
+- **Hybrid 3-Level Conversation Routing (`JAVA_RULE` / `DECISION_MODEL` / `GENERATIVE_MODEL`):**
+  - **Level 1 (`JAVA_RULE`):** Instant STOP opt-out, validated WhatsApp interactive button payloads, unambiguous greetings/thanks, structured Address Card, and bare `"OK"` clarification guard — zero AI calls.
+  - **Level 2 (`DECISION_MODEL`):** `GeminiDecisionService` (`gemini-decision-2`) receives PII-scrubbed text + previous assistant question and returns typed intent, sentiment, urgency, ambiguity, escalation, and `needs_generative_ai` flags (Resilience4j circuit breaker → `FallbackDecisionService`, **ADR-0002**).
+  - **Level 3 (`GENERATIVE_MODEL`):** `GeminiConversationService` (`gemini-3.5-flash-lite`, configurable via `GEMINI_GENERATIVE_MODEL`) handles emotional complaints, urgent occasions, multi-request messages, conflicting/ambiguous intent, and low-confidence fallbacks with empathetic multilingual replies (`EN` / `HI` / `Hinglish` / `TA`).
+- **Live Routing Telemetry:** `GET /api/simulator/metrics` tracks Java-only count, Decision 2 calls, generative calls, average latency, AI failures, and low-confidence escalations (no Redis/Kafka required).
 - **Mandatory Local PII Scrub (`ADR-0001`):** `PiiProtectionService` masks phones, emails, pincodes, and address fragments *before* any external AI call.
-- **Decision Classifier Interface + Fallback (`ADR-0002`):** `GeminiDecisionService` (`gemini-decision-2`) wrapped in Resilience4j circuit breaker with deterministic multilingual fallback (`EN` / `HI` / `Hinglish` / `TA`).
 - **Structured Address Card (`ADR-0003`):** Raw addresses never touch AI models; collected through a guided card in the simulator and validated against `/v1/pincodes/{pincode}`.
-- **Lazy TMS Enrichment + 30 req/min Rate Limiter (`ADR-0004`):** Paginated NDR sync + centralized sliding-window rate limiter + `Retry-After` on 429 + `Idempotency-Key` on every write.
-- **Deterministic Guardrails:** Instant STOP opt-out (zero AI calls), no Sunday slots, today..+3 day validation, 1-turn vs 2-turn confirmation rules, Human Takeover pause.
+- **Lazy TMS Enrichment + 30 req/min Rate Limiter (`ADR-0004`):** Paginated NDR sync (`page=1..N`, `per_page=50`, `next_page`) + centralized sliding-window rate limiter + `Retry-After` on 429 + `Idempotency-Key` on every write.
+- **Deterministic Guardrails:** Instant STOP opt-out, no Sunday slots, today..+3 day validation (IST), honest TMS write failure handling, 1-turn vs 2-turn confirmation rules, Human Takeover pause.
 
 ## Quick Start
 

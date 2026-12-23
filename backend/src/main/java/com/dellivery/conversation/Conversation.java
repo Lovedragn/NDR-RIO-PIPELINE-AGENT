@@ -38,6 +38,15 @@ public class Conversation {
 
     private String lastDecisionSource;
 
+    private String lastProcessingMethod;
+
+    private String lastEmotionSignals;
+
+    private String lastUrgency;
+
+    @Column(length = 500)
+    private String lastRoutingReason;
+
     private String lastAction;
 
     // Pending action awaiting confirmation (1-turn vs 2-turn)
@@ -57,6 +66,12 @@ public class Conversation {
     // Structured context summary (keeps AI prompts concise)
     @Column(length = 1000)
     private String contextSummary;
+
+    @Column(name = "summarized_up_to_count", nullable = false)
+    private int summarizedUpToCount = 0;
+
+    @Column(name = "context_summary_updated_at")
+    private Instant contextSummaryUpdatedAt;
 
     @Column(nullable = false)
     private Instant createdAt = Instant.now();
@@ -97,6 +112,14 @@ public class Conversation {
     public void setLastIntentConfidence(Double lastIntentConfidence) { this.lastIntentConfidence = lastIntentConfidence; }
     public String getLastDecisionSource() { return lastDecisionSource; }
     public void setLastDecisionSource(String lastDecisionSource) { this.lastDecisionSource = lastDecisionSource; }
+    public String getLastProcessingMethod() { return lastProcessingMethod; }
+    public void setLastProcessingMethod(String lastProcessingMethod) { this.lastProcessingMethod = lastProcessingMethod; }
+    public String getLastEmotionSignals() { return lastEmotionSignals; }
+    public void setLastEmotionSignals(String lastEmotionSignals) { this.lastEmotionSignals = lastEmotionSignals; }
+    public String getLastUrgency() { return lastUrgency; }
+    public void setLastUrgency(String lastUrgency) { this.lastUrgency = lastUrgency; }
+    public String getLastRoutingReason() { return lastRoutingReason; }
+    public void setLastRoutingReason(String lastRoutingReason) { this.lastRoutingReason = lastRoutingReason; }
     public String getLastAction() { return lastAction; }
     public void setLastAction(String lastAction) { this.lastAction = lastAction; }
     public String getPendingActionType() { return pendingActionType; }
@@ -117,6 +140,10 @@ public class Conversation {
     public void setLastCustomerReplyAt(Instant lastCustomerReplyAt) { this.lastCustomerReplyAt = lastCustomerReplyAt; }
     public String getContextSummary() { return contextSummary; }
     public void setContextSummary(String contextSummary) { this.contextSummary = contextSummary; }
+    public int getSummarizedUpToCount() { return summarizedUpToCount; }
+    public void setSummarizedUpToCount(int summarizedUpToCount) { this.summarizedUpToCount = summarizedUpToCount; }
+    public Instant getContextSummaryUpdatedAt() { return contextSummaryUpdatedAt; }
+    public void setContextSummaryUpdatedAt(Instant contextSummaryUpdatedAt) { this.contextSummaryUpdatedAt = contextSummaryUpdatedAt; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
 }

@@ -44,7 +44,9 @@ class ConversationOrchestratorIntegrationTest {
         assertEquals(ConversationStatus.OPTED_OUT, out.conversation().getStatus());
         assertEquals(ShipmentStatus.OPTED_OUT, out.conversation().getShipment().getShipmentStatus());
         assertTrue(out.conversation().isAiPaused());
-        assertNull(out.decision(), "STOP must short-circuit with zero AI calls");
+        assertNotNull(out.decision());
+        assertEquals(RoutingMethod.JAVA_RULE, out.decision().processingMethod());
+        assertEquals("JAVA_RULE", out.decision().source());
     }
 
     @Test

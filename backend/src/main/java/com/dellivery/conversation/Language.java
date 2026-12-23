@@ -3,7 +3,6 @@ package com.dellivery.conversation;
 public enum Language {
     EN("en", "English"),
     HI("hi", "Hindi"),
-    HINGLISH("hinglish", "Hinglish"),
     TA("ta", "Tamil");
 
     private final String code;
@@ -21,8 +20,7 @@ public enum Language {
         if (code == null) return EN;
         String normalized = code.trim().toLowerCase();
         return switch (normalized) {
-            case "hi", "hindi" -> HI;
-            case "hinglish", "hi-en", "en-hi" -> HINGLISH;
+            case "hi", "hindi", "hinglish", "hi-en", "en-hi" -> HI;
             case "ta", "tamil" -> TA;
             default -> EN;
         };

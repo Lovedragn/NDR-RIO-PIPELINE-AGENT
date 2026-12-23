@@ -9,4 +9,9 @@ import com.dellivery.shipment.NdrReason;
  */
 public interface DecisionClassifier {
     DecisionResult classify(String sanitizedMessage, Language currentLanguage, NdrReason ndrReason, String pendingAction);
+
+    default DecisionResult classify(String sanitizedMessage, Language currentLanguage, NdrReason ndrReason,
+                                    String pendingAction, String lastAssistantMessage) {
+        return classify(sanitizedMessage, currentLanguage, ndrReason, pendingAction);
+    }
 }

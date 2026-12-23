@@ -85,9 +85,9 @@ public class SeedDataLoader implements CommandLineRunner {
 
     private void seedBrands() {
         if (brandConfigRepository.count() > 0) return;
-        brandConfigRepository.save(new BrandConfig("KalaWear", "en,hi,hinglish,ta", 120, 1, true));
-        brandConfigRepository.save(new BrandConfig("VedaGlow", "en,hi,hinglish", 180, 1, true));
-        brandConfigRepository.save(new BrandConfig("ByteCart", "en,ta,hinglish", 150, 1, true));
+        brandConfigRepository.save(new BrandConfig("KalaWear", "en,hi,ta", 120, 1, true));
+        brandConfigRepository.save(new BrandConfig("VedaGlow", "en,hi", 180, 1, true));
+        brandConfigRepository.save(new BrandConfig("ByteCart", "en,ta,hi", 150, 1, true));
         brandConfigRepository.save(new BrandConfig("HomeNest", "en,hi,ta", 240, 1, false));
     }
 
@@ -121,9 +121,9 @@ public class SeedDataLoader implements CommandLineRunner {
                 "I'm sorry for the trouble you've experienced. I'm handing this conversation directly to a human support agent right now.", false, ""));
         timelineService.record(c3.getShipment(), ShipmentEventType.ESCALATED_HUMAN, "Angry sentiment detected (0.94); paused AI for human desk.");
 
-        // 4. Resolved reschedule (Hinglish)
+        // 4. Resolved reschedule (Hindi)
         Conversation c4 = createSeedCase("DLV100004", "NDR-9004", "KalaWear", "Vikram Desai", "******2209", "400050", "Mumbai",
-                NdrReason.REQUESTED_RESCHEDULE, new BigDecimal("1299"), Language.HINGLISH,
+                NdrReason.REQUESTED_RESCHEDULE, new BigDecimal("1299"), Language.HI,
                 ConversationStatus.RESOLVED, ShipmentStatus.OUT_FOR_REATTEMPT, "RESCHEDULE", "CALM", 0.05,
                 now.minus(6, ChronoUnit.HOURS), null,
                 "Haan ji, kal shaam bhej do please.");

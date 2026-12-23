@@ -260,8 +260,7 @@ class PilotPackEvalTest {
 
     private Language mapLanguage(String raw) {
         return switch (raw.toLowerCase(Locale.ROOT)) {
-            case "hi" -> Language.HI;
-            case "hinglish" -> Language.HINGLISH;
+            case "hi", "hinglish" -> Language.HI;
             case "ta" -> Language.TA;
             default -> Language.EN;
         };

@@ -12,9 +12,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Coordinates paginated NDR ingest (lazy shipment enrichment per ADR-0004)
@@ -23,12 +25,17 @@ import java.util.UUID;
 @Service
 public class TmsService {
 
+    private static final Duration PINCODE_CACHE_TTL = Duration.ofMinutes(15);
+
     private final TmsClient tmsClient;
     private final IdempotencyService idempotencyService;
     private final ShipmentRepository shipmentRepository;
     private final ConversationRepository conversationRepository;
     private final TimelineService timelineService;
     private final PiiProtectionService piiProtectionService;
+    private final ConcurrentHashMap<String, CachedPincode> pincodeCache = new ConcurrentHashMap<>();
+
+    private record CachedPincode(TmsPincodeResult result, Instant expiresAt) {}
 
     public TmsService(TmsClient tmsClient,
                       IdempotencyService idempotencyService,
@@ -148,60 +155,134 @@ public class TmsService {
     }
 
     public TmsPincodeResult verifyPincode(Shipment shipment, String pincode) {
-        TmsPincodeResult result = tmsClient.checkPincode(pincode);
+        if (pincode == null || pincode.isBlank()) {
+            return new TmsPincodeResult(pincode, false, false, null, null, false);
+        }
+        String normalized = pincode.trim();
+        CachedPincode cached = pincodeCache.get(normalized);
+        if (cached != null && Instant.now().isBefore(cached.expiresAt())) {
+            return cached.result();
+        }
+        TmsPincodeResult result = tmsClient.checkPincode(normalized);
+        pincodeCache.put(normalized, new CachedPincode(result, Instant.now().plus(PINCODE_CACHE_TTL)));
         timelineService.record(shipment, ShipmentEventType.PINCODE_CHECKED,
-                "Pincode " + pincode + " serviceable=" + result.serviceable() + " (" + result.city() + ")");
+                "Pincode " + normalized + " serviceable=" + result.serviceable() + " (" + result.city() + ")");
         return result;
     }
 
     public TmsWriteResult executeReattempt(Shipment shipment, String conversationCode, TmsReattemptRequest request) {
-        return runIdempotent(shipment, conversationCode, "RESCHEDULE",
+        String payload = request.date() + "|" + request.slot() + "|" + (request.note() != null ? request.note() : "");
+        String keySuffix = request.date() + "-" + request.slot();
+        return runIdempotent(shipment, conversationCode, "RESCHEDULE", keySuffix, payload,
                 key -> tmsClient.postReattempt(shipment.getAwb(), request, key));
     }
 
     public TmsWriteResult executeAddressUpdate(Shipment shipment, String conversationCode, TmsAddressRequest request) {
-        return runIdempotent(shipment, conversationCode, "ADDRESS_UPDATE",
+        String payload = request.line1() + "|" + request.pincode() + "|" + request.city();
+        return runIdempotent(shipment, conversationCode, "ADDRESS_UPDATE", payload,
                 key -> tmsClient.postAddressUpdate(shipment.getAwb(), request, key));
     }
 
     public TmsWriteResult executePrepaidSwitch(Shipment shipment, String conversationCode) {
-        return runIdempotent(shipment, conversationCode, "PREPAID_SWITCH",
+        return runIdempotent(shipment, conversationCode, "PREPAID_SWITCH", "mode=prepaid",
                 key -> tmsClient.postSwitchToPrepaid(shipment.getAwb(), key));
     }
 
     public TmsWriteResult executeRto(Shipment shipment, String conversationCode, String reason) {
-        return runIdempotent(shipment, conversationCode, "RTO_CONFIRM",
+        return runIdempotent(shipment, conversationCode, "RTO_CONFIRM", reason != null ? reason : "",
                 key -> tmsClient.postRto(shipment.getAwb(), reason, key));
     }
 
     public TmsWriteResult executeOptOut(Shipment shipment, String conversationCode) {
-        return runIdempotent(shipment, conversationCode, "OPT_OUT",
+        return runIdempotent(shipment, conversationCode, "OPT_OUT", "opt-out",
                 key -> tmsClient.postOptOut(shipment.getAwb(), key));
     }
 
     private TmsWriteResult runIdempotent(Shipment shipment, String conversationCode, String operationType,
+                                         String canonicalPayload,
                                          java.util.function.Function<String, TmsWriteResult> call) {
-        String key = idempotencyService.buildKey(operationType, conversationCode, shipment.getAwb());
+        return runIdempotent(shipment, conversationCode, operationType, null, canonicalPayload, call);
+    }
+
+    private TmsWriteResult runIdempotent(Shipment shipment, String conversationCode, String operationType,
+                                         String keySuffix,
+                                         String canonicalPayload,
+                                         java.util.function.Function<String, TmsWriteResult> call) {
+        String baseKey = idempotencyService.buildKey(operationType, conversationCode, shipment.getAwb());
+        String key = (keySuffix != null && !keySuffix.isBlank()) ? baseKey + "-" + keySuffix : baseKey;
+        String requestHash = idempotencyService.hashRequest(operationType + ":" + shipment.getAwb() + ":" + canonicalPayload);
         Optional<IdempotencyRecord> existing = idempotencyService.findExisting(key);
-        if (existing.isPresent() && existing.get().getStatus() == IdempotencyStatus.COMPLETED) {
-            return new TmsWriteResult(true, true, key,
-                    "Duplicate prevented: " + existing.get().getResponseSummary(),
-                    tmsClient.isLive() ? "LIVE" : "MOCK");
+
+        if (existing.isPresent()) {
+            IdempotencyRecord rec = existing.get();
+            if (rec.getStatus() == IdempotencyStatus.COMPLETED) {
+                return new TmsWriteResult(true, true, key,
+                        "Duplicate prevented: " + rec.getResponseSummary(),
+                        tmsClient.isLive() ? "LIVE" : "MOCK");
+            }
+            if (rec.getStatus() == IdempotencyStatus.IN_PROGRESS) {
+                return new TmsWriteResult(false, true, key,
+                        "Operation already in progress for key=" + key + "; retry blocked to prevent duplicate write.",
+                        tmsClient.isLive() ? "LIVE" : "MOCK");
+            }
+            if (rec.getStatus() == IdempotencyStatus.UNCERTAIN) {
+                return reconcileUncertain(shipment, rec, operationType);
+            }
         }
-        IdempotencyRecord record = idempotencyService.begin(key, operationType, shipment);
+
+        IdempotencyRecord record = idempotencyService.begin(key, operationType, shipment, requestHash);
         try {
             TmsWriteResult result = call.apply(key);
             if (result.success()) {
-                idempotencyService.complete(record, result.message());
+                idempotencyService.complete(record, result.idempotencyKey(), result.message());
             } else {
                 idempotencyService.fail(record, result.message());
             }
             return result;
+        } catch (org.springframework.web.client.ResourceAccessException ex) {
+            // Network timeout / lost response after possible server commit: NEVER blindly retry!
+            idempotencyService.markUncertain(record, "Network/timeout uncertainty: " + ex.getMessage());
+            timelineService.record(shipment, null, ShipmentEventType.TMS_ERROR,
+                    operationType + " marked UNCERTAIN (key=" + key + "): " + ex.getMessage(),
+                    "UNCERTAIN", "TMS", key);
+            return new TmsWriteResult(false, false, key,
+                    "TMS response uncertain due to timeout/network error. Will reconcile before retrying.",
+                    tmsClient.isLive() ? "LIVE" : "MOCK");
         } catch (RuntimeException ex) {
             idempotencyService.fail(record, ex.getMessage());
-            timelineService.record(shipment, ShipmentEventType.TMS_ERROR,
-                    operationType + " failed (key=" + key + "): " + ex.getMessage());
+            timelineService.record(shipment, null, ShipmentEventType.TMS_ERROR,
+                    operationType + " failed (key=" + key + "): " + ex.getMessage(),
+                    "FAILED", "TMS", key);
             throw ex;
+        }
+    }
+
+    private TmsWriteResult reconcileUncertain(Shipment shipment, IdempotencyRecord record, String operationType) {
+        try {
+            TmsShipmentDetail detail = tmsClient.fetchShipment(shipment.getAwb());
+            String tmsStatus = detail.status() != null ? detail.status().toUpperCase() : "";
+            String tmsPay = detail.paymentMode() != null ? detail.paymentMode().toUpperCase() : "";
+            boolean landed = switch (operationType) {
+                case "RESCHEDULE" -> tmsStatus.contains("REATTEMPT") || tmsStatus.contains("RESCHED");
+                case "PREPAID_SWITCH" -> "PREPAID".equals(tmsPay);
+                case "RTO_CONFIRM" -> tmsStatus.contains("RTO");
+                case "OPT_OUT" -> tmsStatus.contains("OPT");
+                case "ADDRESS_UPDATE" -> tmsStatus.contains("ADDRESS");
+                default -> false;
+            };
+            if (landed) {
+                String summary = "Reconciled from TMS shipment status=" + detail.status() + " payment=" + detail.paymentMode();
+                idempotencyService.complete(record, detail.awb(), summary);
+                return new TmsWriteResult(true, true, record.getIdempotencyKey(),
+                        summary, tmsClient.isLive() ? "LIVE" : "MOCK");
+            }
+            return new TmsWriteResult(false, false, record.getIdempotencyKey(),
+                    "Previous " + operationType + " outcome still uncertain in TMS; manual check or safe retry required.",
+                    tmsClient.isLive() ? "LIVE" : "MOCK");
+        } catch (RuntimeException ex) {
+            return new TmsWriteResult(false, false, record.getIdempotencyKey(),
+                    "Unable to reconcile uncertain " + operationType + " with TMS: " + ex.getMessage(),
+                    tmsClient.isLive() ? "LIVE" : "MOCK");
         }
     }
 
