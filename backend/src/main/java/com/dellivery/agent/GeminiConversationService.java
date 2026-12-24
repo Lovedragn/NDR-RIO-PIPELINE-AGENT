@@ -229,6 +229,11 @@ public class GeminiConversationService {
                 case TA -> "நினைவூட்டல்: உங்கள் பார்சல் (" + awb + ") காத்திருப்பில் உள்ளது. " + slotText + " அன்று டெலிவரி செய்யலாமா என்பதைத் தெரிவிக்கவும்.";
                 default -> "Friendly reminder: Your shipment (" + awb + ") is awaiting instructions. Please confirm if " + slotText + " works, otherwise our support team will follow up.";
             };
+            case "PICK_SLOT" -> switch (lang) {
+                case HI -> (date != null ? date.toString() : "अगले उपलब्ध दिन") + " के लिए कौन सा समय स्लॉट सही रहेगा? नीचे से चुनें: सुबह (Morning), दोपहर (Afternoon), या शाम (Evening)।";
+                case TA -> (date != null ? date.toString() : "அடுத்த நாள்") + " அன்று எந்த நேரம் வசதியாக இருக்கும்? கீழே தேர்ந்தெடுக்கவும்: காலை (Morning), மதியம் (Afternoon), அல்லது மாலை (Evening).";
+                default -> "Which delivery slot would you like to request for " + (date != null ? date.toString() : "the next available day") + "? Pick Morning, Afternoon, or Evening below.";
+            };
             case "ASK_RESCHEDULE_CONFIRM" -> switch (lang) {
                 case HI -> "बिल्कुल! पुष्टि के लिए, क्या आप " + slotText + " के लिए डिलीवरी कन्फर्म करना चाहते हैं?";
                 case TA -> "உறுதிப்படுத்த — " + slotText + " அன்று உங்கள் டெலிவரியை ஏற்பாடு செய்யலாமா?";

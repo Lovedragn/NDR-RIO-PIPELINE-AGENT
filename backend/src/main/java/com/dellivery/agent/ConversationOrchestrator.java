@@ -567,6 +567,32 @@ public class ConversationOrchestrator {
         LocalDate dayAfter = dateValidator.nextValidDate(LocalDate.now(IST).plusDays(2));
 
         return switch (payload) {
+            case "ACTION:PICK_RESCHEDULE_SLOT" -> {
+                DecisionResult d = DecisionResult.javaRule(
+                        "RESCHEDULE", "CALM", false, false, 0.0,
+                        conversation.getLanguage(), "Interactive Reschedule button opened Morning/Afternoon/Evening slot picker (zero AI)");
+                conversation.setPendingActionType(null);
+                conversation.setPendingDate(tomorrow);
+                conversation.setPendingSlot(null);
+                conversation.setStatus(ConversationStatus.WAITING_FOR_CUSTOMER);
+                conversation.setLastAction("SHOW_SLOT_PICKER");
+                yield finishJavaRuleReply(conversation, shipment, d, "PICK_SLOT", tomorrow, null, startNs);
+            }
+            case "ACTION:RESCHEDULE_SLOT:morning", "ACTION:RESCHEDULE_SLOT:afternoon", "ACTION:RESCHEDULE_SLOT:evening" -> {
+                String slot = payload.substring("ACTION:RESCHEDULE_SLOT:".length());
+                DeliveryDateValidator.ValidationResult val = dateValidator.validate(tomorrow, slot);
+                LocalDate chosenDate = val.valid() ? tomorrow : val.suggestedDate();
+                String chosenSlot = val.suggestedSlot();
+                DecisionResult d = DecisionResult.javaRule(
+                        "RESCHEDULE", "CALM", true, false, 0.0,
+                        conversation.getLanguage(), "Interactive slot button (" + chosenSlot + ") validated by Java rule (zero AI)");
+                conversation.setPendingActionType("RESCHEDULE");
+                conversation.setPendingDate(chosenDate);
+                conversation.setPendingSlot(chosenSlot);
+                conversation.setStatus(ConversationStatus.WAITING_FOR_CONFIRMATION);
+                conversation.setLastAction("ASKED_RESCHEDULE_CONFIRM");
+                yield finishJavaRuleReply(conversation, shipment, d, "ASK_RESCHEDULE_CONFIRM", chosenDate, chosenSlot, startNs);
+            }
             case "ACTION:RESCHEDULE_TOMORROW_EVE" -> {
                 DecisionResult d = DecisionResult.javaRule(
                         "RESCHEDULE", "CALM", true, false, 0.0,
@@ -680,25 +706,41 @@ public class ConversationOrchestrator {
         if (c.getStatus() == ConversationStatus.OPTED_OUT || c.isAiPaused()) {
             return List.of();
         }
+        if ("SHOW_SLOT_PICKER".equals(c.getLastAction())) {
+            return List.of(
+                    Map.of("label", "Morning", "message", "Morning slot", "payload", "ACTION:RESCHEDULE_SLOT:morning"),
+                    Map.of("label", "Afternoon", "message", "Afternoon slot", "payload", "ACTION:RESCHEDULE_SLOT:afternoon"),
+                    Map.of("label", "Evening", "message", "Evening slot", "payload", "ACTION:RESCHEDULE_SLOT:evening"),
+                    Map.of("label", "Cancel", "message", "Cancel delivery", "payload", "ACTION:CANCEL_RTO")
+            );
+        }
         if (c.getStatus() == ConversationStatus.WAITING_FOR_CONFIRMATION && c.getPendingActionType() != null) {
             return List.of(
                     Map.of("label", "Confirm", "message", "Yes, confirm please", "payload", "ACTION:CONFIRM_PENDING"),
-                    Map.of("label", "Tomorrow eve", "message", "Deliver tomorrow evening instead", "payload", "ACTION:RESCHEDULE_TOMORROW_EVE"),
-                    Map.of("label", "Update address", "message", "I need to update my address", "payload", "ACTION:ADDRESS_CARD"),
+                    Map.of("label", "Change slot", "message", "Reschedule to another slot", "payload", "ACTION:PICK_RESCHEDULE_SLOT"),
+                    Map.of("label", "Cancel", "message", "Cancel delivery", "payload", "ACTION:CANCEL_RTO"),
                     Map.of("label", "Talk to human", "message", "Connect me to a support agent", "payload", "ACTION:TALK_TO_HUMAN")
+            );
+        }
+        if ("TMS_SLOT_REJECTED_MAX_RETRIES".equals(c.getLastAction())) {
+            return List.of(
+                    Map.of("label", "Talk to human", "message", "Connect me to a support agent", "payload", "ACTION:TALK_TO_HUMAN"),
+                    Map.of("label", "Cancel", "message", "Cancel delivery", "payload", "ACTION:CANCEL_RTO"),
+                    Map.of("label", "Update address", "message", "I need to update my address", "payload", "ACTION:ADDRESS_CARD"),
+                    Map.of("label", "Pay online", "message", "Switch to online prepaid payment", "payload", "ACTION:SWITCH_PREPAID")
             );
         }
         if (c.getStatus() == ConversationStatus.RESOLVED) {
             return List.of(
+                    Map.of("label", "Reschedule", "message", "Reschedule delivery", "payload", "ACTION:PICK_RESCHEDULE_SLOT"),
                     Map.of("label", "Talk to human", "message", "Connect me to a support agent", "payload", "ACTION:TALK_TO_HUMAN")
             );
         }
         return List.of(
-                Map.of("label", "Tomorrow eve", "message", "Tomorrow evening works", "payload", "ACTION:RESCHEDULE_TOMORROW_EVE"),
-                Map.of("label", "Day after morn", "message", "Day after tomorrow morning", "payload", "ACTION:RESCHEDULE_DAY_AFTER_MORN"),
+                Map.of("label", "Reschedule", "message", "Reschedule delivery", "payload", "ACTION:PICK_RESCHEDULE_SLOT"),
+                Map.of("label", "Cancel", "message", "Cancel delivery", "payload", "ACTION:CANCEL_RTO"),
                 Map.of("label", "Update address", "message", "I need to update my address", "payload", "ACTION:ADDRESS_CARD"),
-                Map.of("label", "Pay online", "message", "Switch to online prepaid payment", "payload", "ACTION:SWITCH_PREPAID"),
-                Map.of("label", "Cancel order", "message", "I want to cancel this order", "payload", "ACTION:CANCEL_RTO")
+                Map.of("label", "Pay online", "message", "Switch to online prepaid payment", "payload", "ACTION:SWITCH_PREPAID")
         );
     }
 
@@ -764,7 +806,22 @@ public class ConversationOrchestrator {
                         conversation.getLanguage(), "COD_UNAVAILABLE", shipment.getAwb(), null, null);
             }
             if ("CONFLICT_409".equals(mode) || "REJECTED_422".equals(mode)) {
+                String tmsDetail = res.message() != null && !res.message().isBlank() ? res.message() : "no detail";
+                timelineService.record(shipment, ShipmentEventType.TMS_ERROR,
+                        "Reattempt rejected (" + mode + ") for " + date + " " + slot + ": " + tmsDetail);
+
+                boolean alreadyRetried = "TMS_SLOT_REJECTED_ALT_OFFERED".equals(conversation.getLastAction());
                 LocalDate altDate = dateValidator.nextValidDate(date.plusDays(1));
+                LocalDate maxWindow = LocalDate.now(IST).plusDays(3);
+                if (alreadyRetried || altDate.isAfter(maxWindow)) {
+                    conversation.setPendingActionType(null);
+                    conversation.setPendingDate(null);
+                    conversation.setPendingSlot(null);
+                    conversation.setStatus(ConversationStatus.WAITING_FOR_CUSTOMER);
+                    conversation.setLastAction("TMS_SLOT_REJECTED_MAX_RETRIES");
+                    return geminiConversationService.templateReply(
+                            conversation.getLanguage(), "TMS_WRITE_FAILED", shipment.getAwb(), date, slot);
+                }
                 DeliveryDateValidator.ValidationResult altCheck = dateValidator.validate(altDate, "morning");
                 conversation.setPendingActionType("RESCHEDULE");
                 conversation.setPendingDate(altCheck.suggestedDate());

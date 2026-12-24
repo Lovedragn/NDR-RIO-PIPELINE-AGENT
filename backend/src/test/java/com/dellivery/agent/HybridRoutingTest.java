@@ -330,4 +330,44 @@ class HybridRoutingTest {
         assertEquals(ConversationStatus.WAITING_FOR_CONFIRMATION, out.conversation().getStatus());
         verify(tmsService, never()).executeReattempt(any(), anyString(), any());
     }
+
+    @Test
+    void repeatedTmsSlotRejectionStopsLoopAndClearsPendingAction() {
+        Conversation c = freshConv("HYB-SLOT-LOOP", NdrReason.FUTURE_DELIVERY_REQUESTED);
+        orchestrator.sendInitialOutreach(c, Language.EN);
+        when(tmsService.executeReattempt(any(), anyString(), any()))
+                .thenReturn(new TmsWriteResult(false, false, "K-409", "slot capacity full", "CONFLICT_409"));
+
+        var first = orchestrator.handleCustomerMessage(c, "ok", Language.EN);
+        assertEquals("TMS_SLOT_REJECTED_ALT_OFFERED", first.conversation().getLastAction());
+        assertEquals(ConversationStatus.WAITING_FOR_CONFIRMATION, first.conversation().getStatus());
+        assertEquals("RESCHEDULE", first.conversation().getPendingActionType());
+
+        var second = orchestrator.handleCustomerMessage(c, "ok go on", Language.EN);
+        assertEquals("TMS_SLOT_REJECTED_MAX_RETRIES", second.conversation().getLastAction());
+        assertEquals(ConversationStatus.WAITING_FOR_CUSTOMER, second.conversation().getStatus());
+        assertNull(second.conversation().getPendingActionType());
+        assertTrue(second.replyMessage().getContent().toLowerCase().contains("support team")
+                || second.replyMessage().getContent().toLowerCase().contains("couldn't complete"));
+        assertTrue(second.interactiveButtons().stream().anyMatch(b -> "ACTION:TALK_TO_HUMAN".equals(b.get("payload"))));
+        assertFalse(second.interactiveButtons().stream().anyMatch(b -> "ACTION:PICK_RESCHEDULE_SLOT".equals(b.get("payload"))));
+    }
+
+    @Test
+    void whatsappRescheduleButtonOpensSlotPickerAndSelectsSlot() {
+        Conversation c = freshConv("HYB-WA-BTN", NdrReason.FUTURE_DELIVERY_REQUESTED);
+        var picker = orchestrator.handleCustomerMessage(c, "Reschedule delivery", Language.EN, "ACTION:PICK_RESCHEDULE_SLOT");
+        assertEquals(RoutingMethod.JAVA_RULE, picker.decision().processingMethod());
+        assertEquals("SHOW_SLOT_PICKER", picker.conversation().getLastAction());
+        assertTrue(picker.interactiveButtons().stream().anyMatch(b -> "ACTION:RESCHEDULE_SLOT:morning".equals(b.get("payload"))));
+        assertTrue(picker.interactiveButtons().stream().anyMatch(b -> "ACTION:RESCHEDULE_SLOT:afternoon".equals(b.get("payload"))));
+        assertTrue(picker.interactiveButtons().stream().anyMatch(b -> "ACTION:RESCHEDULE_SLOT:evening".equals(b.get("payload"))));
+
+        var chosen = orchestrator.handleCustomerMessage(c, "Morning slot", Language.EN, "ACTION:RESCHEDULE_SLOT:morning");
+        assertEquals(RoutingMethod.JAVA_RULE, chosen.decision().processingMethod());
+        assertEquals(ConversationStatus.WAITING_FOR_CONFIRMATION, chosen.conversation().getStatus());
+        assertEquals("RESCHEDULE", chosen.conversation().getPendingActionType());
+        assertEquals("morning", chosen.conversation().getPendingSlot());
+        assertTrue(chosen.interactiveButtons().stream().anyMatch(b -> "ACTION:CONFIRM_PENDING".equals(b.get("payload"))));
+    }
 }

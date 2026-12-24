@@ -368,7 +368,7 @@ public class FallbackDecisionService {
             return false;
         }
         return containsAny(lower, "yes", "yeah", "yep", "ok", "okay", "sure", "confirm", "fine", "works",
-                "sounds good", "let's do it", "lets do it", "proceed", "go ahead", "correct",
+                "sounds good", "let's do it", "lets do it", "proceed", "go ahead", "go on", "correct",
                 "haan", "han", "theek", "thik", "kar do", "sahi",
                 "हाँ", "हां", "ठीक", "सही", "ஆம்", "சரி");
     }

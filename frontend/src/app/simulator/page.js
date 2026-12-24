@@ -375,18 +375,25 @@ function SimulatorContent() {
             className="flex-1 space-y-2.5 overflow-y-auto bg-white p-4"
             style={{ minHeight: "360px", maxHeight: "460px" }}
           >
-            {detail?.messages.map((m) => {
+            {detail?.messages.map((m, idx) => {
               const isCustomer = m.sender === "CUSTOMER";
               const isSystem = m.sender === "SYSTEM";
+              const isLatestAi =
+                !isCustomer &&
+                !isSystem &&
+                idx === detail.messages.length - 1;
+              const buttons = isLatestAi
+                ? detail?.lastDecision?.interactiveButtons || []
+                : [];
               return (
                 <div
                   key={m.id}
-                  className={`flex ${
+                  className={`flex flex-col ${
                     isSystem
-                      ? "justify-center"
+                      ? "items-center"
                       : isCustomer
-                      ? "justify-end"
-                      : "justify-start"
+                      ? "items-end"
+                      : "items-start"
                   }`}
                 >
                   <div
@@ -398,7 +405,7 @@ function SimulatorContent() {
                         : "border border-zinc-200 bg-white text-zinc-950"
                     }`}
                   >
-                    <p>{m.content}</p>
+                    <p className="whitespace-pre-line">{m.content}</p>
                     {m.piiMasked && (
                       <p
                         className={`mt-1 flex items-center gap-1 text-[11px] font-medium ${
@@ -410,6 +417,41 @@ function SimulatorContent() {
                       </p>
                     )}
                   </div>
+
+                  {/* WhatsApp-style interactive reply buttons */}
+                  {buttons.length > 0 && (
+                    <div
+                      role="group"
+                      aria-label="Quick reply actions"
+                      className="mt-1.5 w-full max-w-[85%] overflow-hidden rounded-md border border-zinc-200 bg-white shadow-xs"
+                    >
+                      <div className="divide-y divide-zinc-200">
+                        {buttons.map((btn) => {
+                          const isCancel = btn.payload === "ACTION:CANCEL_RTO";
+                          const isSlot = btn.payload?.startsWith("ACTION:RESCHEDULE_SLOT:");
+                          const isConfirm = btn.payload === "ACTION:CONFIRM_PENDING";
+                          return (
+                            <button
+                              key={btn.payload}
+                              type="button"
+                              disabled={sending}
+                              onClick={() => sendMessage(btn.message, btn.payload)}
+                              className={`flex w-full items-center justify-center gap-1.5 px-3 py-2 text-[12px] font-medium transition-colors disabled:opacity-45 ${
+                                isCancel
+                                  ? "text-rose-700 hover:bg-rose-50"
+                                  : isConfirm || isSlot
+                                  ? "text-emerald-700 hover:bg-emerald-50"
+                                  : "text-emerald-700 hover:bg-zinc-50"
+                              }`}
+                            >
+                              <span aria-hidden="true">↩</span>
+                              {btn.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })}

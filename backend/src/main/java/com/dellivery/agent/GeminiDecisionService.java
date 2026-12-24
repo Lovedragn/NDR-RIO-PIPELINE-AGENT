@@ -76,61 +76,80 @@ public class GeminiDecisionService implements DecisionClassifier {
 
     private DecisionResult callDecisionApi(String sanitizedMessage, Language currentLanguage, NdrReason ndrReason,
                                            String pendingAction, String lastAssistantMessage) {
-        Map<String, Object> input = new LinkedHashMap<>();
-        input.put("message", sanitizedMessage == null ? "" : sanitizedMessage);
-        input.put("ndr_reason", ndrReason.name());
-        input.put("current_language", currentLanguage.getCode());
-        input.put("pending_action", pendingAction == null ? "NONE" : pendingAction);
+        StringBuilder inputBuilder = new StringBuilder();
+        inputBuilder.append("ndr_reason: ").append(ndrReason.name()).append('\n');
+        inputBuilder.append("current_language: ").append(currentLanguage.getCode()).append('\n');
+        inputBuilder.append("pending_action: ").append(pendingAction == null ? "NONE" : pendingAction).append('\n');
         if (lastAssistantMessage != null && !lastAssistantMessage.isBlank()) {
-            input.put("previous_assistant_question", lastAssistantMessage);
+            inputBuilder.append("previous_assistant_question: ").append(lastAssistantMessage).append('\n');
         }
+        inputBuilder.append("customer_message: ").append(sanitizedMessage == null ? "" : sanitizedMessage);
+
+        Map<String, String> intentCriteria = new LinkedHashMap<>();
+        intentCriteria.put("RESCHEDULE", "Customer wants to pick or change a delivery date or time slot (morning, afternoon, evening).");
+        intentCriteria.put("ADDRESS_UPDATE", "Customer says address is wrong/incomplete or wants to update delivery address or landmark.");
+        intentCriteria.put("SWITCH_TO_PREPAID", "Customer wants to pay online/UPI/prepaid or does not have cash.");
+        intentCriteria.put("REFUSE_DELIVERY", "Customer clearly wants to refuse/cancel/return the shipment (not a complaint about rider delay).");
+        intentCriteria.put("ORDER_NOT_RECOGNIZED", "Customer says they never ordered this item.");
+        intentCriteria.put("CONFIRM_PENDING", "Customer positively confirms (ok/yes/go on/haan/sari) the pending_action already proposed.");
+        intentCriteria.put("EMOTIONAL_COMPLAINT", "Frustrated/urgent complaint about courier/delay/occasion; do not treat as cancellation.");
+        intentCriteria.put("OPEN_CONVERSATION", "Greeting, identity question, follow-up question about prior turns, or polite decline.");
+        intentCriteria.put("NO_PROMISE", "Customer demands discount, refund, cashback, waiver, or free delivery.");
+        intentCriteria.put("REDIRECT", "Off-topic message unrelated to this delivery.");
+        intentCriteria.put("REQUEST_HUMAN", "Customer asks to talk/call/connect to a human agent, customer care, support, or manager.");
+        intentCriteria.put("COMPLAINT_ABUSIVE", "Abusive, insulting, or threatening language.");
+        intentCriteria.put("CLARIFY_CONFLICT", "Conflicting intents in same message (e.g., deliver tomorrow AND cancel it).");
+        intentCriteria.put("GENERAL_QUERY", "Unclear or low-context message needing clarification.");
+
+        Map<String, String> sentimentCriteria = new LinkedHashMap<>();
+        sentimentCriteria.put("CALM", "Polite, neutral, or matter-of-fact.");
+        sentimentCriteria.put("CONFUSED", "Unsure, asking what happened, or conflicting.");
+        sentimentCriteria.put("FRUSTRATED", "Annoyed or stressed about delivery.");
+        sentimentCriteria.put("ANGRY", "Strong anger or demanding escalation.");
+        sentimentCriteria.put("ABUSIVE", "Insults, profanity, or threats.");
+
+        Map<String, String> urgencyCriteria = new LinkedHashMap<>();
+        urgencyCriteria.put("LOW", "Routine reply, no time pressure.");
+        urgencyCriteria.put("MEDIUM", "Customer wants delivery soon or is waiting.");
+        urgencyCriteria.put("HIGH", "Urgent need, special occasion, medicine, travel, or repeated failure.");
+
+        Map<String, Object> questions = new LinkedHashMap<>();
+        questions.put("intent", Map.of(
+                "type", "choice",
+                "instructions", "Classify customer intent for this failed COD delivery message. Never treat a courier complaint as order cancellation.",
+                "criteria", intentCriteria
+        ));
+        questions.put("sentiment", Map.of(
+                "type", "choice",
+                "instructions", "Classify customer sentiment.",
+                "criteria", sentimentCriteria
+        ));
+        questions.put("urgency", Map.of(
+                "type", "choice",
+                "instructions", "Classify urgency of the customer situation.",
+                "criteria", urgencyCriteria
+        ));
+        questions.put("customer_agreed", Map.of(
+                "type", "noul",
+                "instructions", "Did the customer positively agree or say ok/yes/go on/proceed to the pending delivery action?"
+        ));
+        questions.put("ambiguous", Map.of(
+                "type", "noul",
+                "instructions", "Is the customer message ambiguous, conflicting, or lacking enough context?"
+        ));
+        questions.put("needs_generative_ai", Map.of(
+                "type", "noul",
+                "instructions", "Does this message need an empathetic, context-aware generative reply instead of a template?"
+        ));
+        questions.put("human_handover", Map.of(
+                "type", "noul",
+                "instructions", "Should this conversation immediately escalate to a human operations agent?"
+        ));
 
         Map<String, Object> payload = Map.of(
                 "model", props.decisionModel(),
-                "input", input,
-                "questions", List.of(
-                        Map.of(
-                                "id", "intent",
-                                "type", "choice",
-                                "prompt", "Classify customer intent for this failed COD delivery message. Never treat a courier complaint as order cancellation.",
-                                "choices", List.of("RESCHEDULE", "ADDRESS_UPDATE", "SWITCH_TO_PREPAID",
-                                        "REFUSE_DELIVERY", "ORDER_NOT_RECOGNIZED", "CONFIRM_PENDING",
-                                        "EMOTIONAL_COMPLAINT", "OPEN_CONVERSATION", "NO_PROMISE", "REDIRECT",
-                                        "REQUEST_HUMAN", "COMPLAINT_ABUSIVE", "CLARIFY_CONFLICT", "GENERAL_QUERY")
-                        ),
-                        Map.of(
-                                "id", "sentiment",
-                                "type", "choice",
-                                "prompt", "Classify customer sentiment.",
-                                "choices", List.of("CALM", "CONFUSED", "FRUSTRATED", "ANGRY", "ABUSIVE")
-                        ),
-                        Map.of(
-                                "id", "urgency",
-                                "type", "choice",
-                                "prompt", "Classify urgency of the customer situation.",
-                                "choices", List.of("LOW", "MEDIUM", "HIGH")
-                        ),
-                        Map.of(
-                                "id", "customer_agreed",
-                                "type", "noul",
-                                "prompt", "Did the customer explicitly agree or confirm the proposed delivery action?"
-                        ),
-                        Map.of(
-                                "id", "ambiguous",
-                                "type", "noul",
-                                "prompt", "Is the customer message ambiguous, conflicting, or lacking enough context?"
-                        ),
-                        Map.of(
-                                "id", "needs_generative_ai",
-                                "type", "noul",
-                                "prompt", "Does this message need an empathetic, context-aware generative reply instead of a template?"
-                        ),
-                        Map.of(
-                                "id", "human_handover",
-                                "type", "noul",
-                                "prompt", "Should this conversation immediately escalate to a human operations agent?"
-                        )
-                )
+                "input", inputBuilder.toString(),
+                "questions", questions
         );
 
         JsonNode root = restClient.post()
@@ -150,17 +169,24 @@ public class GeminiDecisionService implements DecisionClassifier {
         JsonNode answers = root.path("answers");
         Map<String, Double> intentProbs = extractProbs(answers.path("intent").path("probabilities"));
         String intent = answers.path("intent").path("choice").asText("GENERAL_QUERY");
-        double intentConfidence = intentProbs.getOrDefault(intent, answers.path("intent").path("probability").asDouble(0.8));
+        double intentConfidence = intentProbs.getOrDefault(intent,
+                answers.path("intent").path("confidence").asDouble(
+                        answers.path("intent").path("probability").asDouble(0.8)));
 
         Map<String, Double> sentimentProbs = extractProbs(answers.path("sentiment").path("probabilities"));
         String sentiment = answers.path("sentiment").path("choice").asText("CALM");
         String urgency = answers.path("urgency").path("choice").asText("LOW");
 
-        boolean agreed = answers.path("customer_agreed").path("value").asBoolean(false);
-        boolean ambiguous = answers.path("ambiguous").path("value").asBoolean(false);
-        boolean needsGen = answers.path("needs_generative_ai").path("value").asBoolean(false);
-        boolean handover = answers.path("human_handover").path("value").asBoolean(false);
-        double escalationScore = answers.path("human_handover").path("probability").asDouble(handover ? 0.9 : 0.1);
+        double agreedProb = readNoul(answers.path("customer_agreed"));
+        double ambiguousProb = readNoul(answers.path("ambiguous"));
+        double needsGenProb = readNoul(answers.path("needs_generative_ai"));
+        double handoverProb = readNoul(answers.path("human_handover"));
+
+        boolean agreed = agreedProb >= 0.5;
+        boolean ambiguous = ambiguousProb >= 0.5;
+        boolean needsGen = needsGenProb >= 0.5;
+        boolean handover = handoverProb >= 0.5;
+        double escalationScore = handoverProb;
 
         boolean lowConfidence = intentConfidence < CONFIDENCE_THRESHOLD;
         boolean routeToGenerative = needsGen || ambiguous || lowConfidence
@@ -200,6 +226,19 @@ public class GeminiDecisionService implements DecisionClassifier {
                 reason,
                 routeToGenerative ? RoutingMethod.GENERATIVE_MODEL : RoutingMethod.DECISION_MODEL
         );
+    }
+
+    private double readNoul(JsonNode answerNode) {
+        if (answerNode == null || answerNode.isMissingNode() || answerNode.isNull()) {
+            return 0.0;
+        }
+        if (answerNode.has("noul") && answerNode.get("noul").isNumber()) {
+            return answerNode.get("noul").asDouble(0.0);
+        }
+        if (answerNode.has("probability") && answerNode.get("probability").isNumber()) {
+            return answerNode.get("probability").asDouble(0.0);
+        }
+        return answerNode.path("value").asBoolean(false) ? 1.0 : 0.0;
     }
 
     private Map<String, Double> extractProbs(JsonNode node) {
